@@ -4,6 +4,34 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.2.0] - 2026-12-09
+
+EA fix release (EA v1.05).
+
+- **What changed:** `mql5/TokyoLondonHandover.mq5` gets a minimal server-time guard. No Asian range is built and no new
+  entry is made until (a) the terminal is connected (`TERMINAL_CONNECTED`) and (b) a fresh tick exists (`TimeCurrent`
+  within 120 s of `TimeTradeServer`) giving a sane server offset (`TimeTradeServer - TimeGMT` is a whole or half hour
+  within -12..+14 h). Once the guard clears, a range that was built before a restart, or with a different offset, is
+  rebuilt from bars (the existing "breakout before the EA was armed is not chased" check then runs as on any restart).
+  Guardian exits are not gated: gap exit at 1.0 x ATR(14, M15), the 3% daily-loss halt with persisted `halt.json`,
+  close by ticket, and the 17:00 London flat. Each block and clear is logged as `time_guard_block` / `time_guard_clear`
+  in `guardian_events.csv`, and `state.json` gains `time_guard_ok`. New tester-only inputs (off by default, ignored
+  live): `TestGuardFault` (1 disconnected, 2 stale tick, 3 pre-sync offset 0 + stale tick, 4 offset +2:17, 5 offset
+  +15 h), `TestGuardFaultFromUTC`, `TestGuardFaultToUTC`, `TestGuardBypass`. Version strings 1.05. Sizing (1% risk,
+  gold minimum-lot logic), sessions, news block and journal are unchanged. `strategy.yaml` and the Python `__version__`
+  set to 1.2.0.
+- **Why:** before the terminal syncs, server time equals GMT, so the measured offset is 0. A terminal restart between
+  07:00 and 12:00 London could then build the range from bars shifted by the real offset (2-3 h) and trade on it.
+- **Backtest / tester impact:** no change to the Python backtest. MT5 strategy tester, real ticks, USDJPY+XAUUSD,
+  2026-09-01..2026-11-14, $100k: EA 1.04 and 1.05 give byte-identical journals (75 trades, final balance 111,463.40).
+  Simulated start at 09:00 London on 2026-10-30 (pre-sync fault until 09:00 UTC): 1.05 blocks, then arms the same
+  ranges as the normal run (USDJPY 157.118-157.747, XAUUSD 3964.90-4013.77) and takes the same two trades at the same
+  R; with the guard bypassed (1.04 behaviour) the ranges are wrong (USDJPY high 157.899, XAUUSD 3987.38-4026.40) and
+  XAUUSD enters at 07:00 London on the wrong range. With a zero/insane/out-of-range offset or a stale tick all day, no
+  strategy entry is made while a forced position is still closed by the gap exit (2026-09-11), the daily-loss halt
+  (2026-09-04, limit lowered to 0.1%) and the 17:00 London flat (2026-09-08). While the offset is wrong the journal's
+  exit time is shifted by the same error (unchanged 1.04 logging).
+
 ## [v1.1.0] - 2026-12-09
 
 EA sync release (EA v1.04).

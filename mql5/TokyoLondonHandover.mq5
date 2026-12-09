@@ -16,9 +16,13 @@
 //|  Size   : 1% of equity at the stop distance, leverage cap FX 30x,   |
 //|           gold 20x; if even the min lot risks > MaxMinLotRiskPct,   |
 //|           the trade is tracked as a SHADOW (virtual) trade instead  |
+//|  Time guard (1.05): no range building and no entries until the    |
+//|           terminal is connected, TimeCurrent is within 120 s of    |
+//|           TimeTradeServer and the server offset is a whole/half    |
+//|           hour in -12..+14 h; guardian exits always stay active   |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.04"
+#property version "1.05"
 #include <Trade\Trade.mqh>
 
 input double RiskPct          = 1.0;
@@ -42,6 +46,11 @@ input int    TestSide         = 1;
 input double TestSLATR        = 20;   // SL distance of the forced entry in ATR(14,M15)
 input bool   TestNoFlat       = false;// keep the forced position over the 17:00 London flat (weekend-gap test)
 input bool   TestOnly         = false;// no strategy entries, only the forced one
+input int    TestGuardFault   = 0;    // tester only: simulate a time-guard failure: 0 none, 1 disconnected, 2 stale tick (TimeCurrent 1 h behind),
+                                      //   3 pre-sync (server time = GMT -> offset 0, stale tick), 4 offset +2:17 (not whole/half hour), 5 offset +15 h
+input datetime TestGuardFaultFromUTC = 0; // tester only: fault window start (UTC)
+input datetime TestGuardFaultToUTC   = 0; // tester only: fault window end (UTC)
+input bool   TestGuardBypass  = false;// tester only: disable the time guard (reproduces the 1.04 behaviour)
 
 string SYM[2]  = {"USDJPY","XAUUSD"};
 double TPR[2]  = {0.0, 1.0};
@@ -73,6 +82,7 @@ double dayStartEq = 0; int dayStartDate = 0; bool halted = false; string HGV = "
 int    FF  = 0;
 long   bS[], bE[]; string bY[]; int nb = 0; long blocksLoaded = 0; bool newsOK = false;
 long   lastHB = 0;
+bool   timeOK = false; bool guardKnown = false; int armOff[2] = {INT_MIN,INT_MIN};   // time guard state (armOff: offset the range was built with)
 
 //---------------- time helpers ----------------
 datetime NthSunday(int y,int m,int n)
@@ -87,9 +97,32 @@ bool IsTester() { return (bool)MQLInfoInteger(MQL_TESTER); }
 int TesterOff(datetime srv)
   { if(TesterOffsetMode==1) return (USDST(srv-2*3600)?3:2)*3600; if(TesterOffsetMode==2) return (EUDST(srv-2*3600)?3:2)*3600; return TesterGMTOffset*3600; }
 datetime NowUTC() { if(IsTester()) return TimeCurrent()-TesterOff(TimeCurrent()); return TimeGMT(); }
+bool TFault() { if(!IsTester() || TestGuardFault<=0) return false; datetime u=TimeCurrent()-TesterOff(TimeCurrent()); return u>=TestGuardFaultFromUTC && u<TestGuardFaultToUTC; }
+int TFaultOff() { return (TestGuardFault==3?0:(TestGuardFault==4?2*3600+17*60:15*3600)); }   // offset a faulty terminal would report
 int SrvOff()
-  { if(IsTester()) return TesterOff(TimeCurrent());
+  { if(IsTester()) { if(TFault() && TestGuardFault>=3) return (int)(MathRound(TFaultOff()/1800.0)*1800); return TesterOff(TimeCurrent()); }
     long d=(long)(TimeTradeServer()-TimeGMT()); return (int)(MathRound(d/1800.0)*1800); }
+// Time guard: true only when the terminal is connected, a fresh tick exists (TimeCurrent within 120 s of TimeTradeServer)
+// and the measured server offset (TimeTradeServer - TimeGMT) is a whole or half hour within -12..+14 h.
+bool TimeGuard(string &why)
+  {
+   bool conn; long tc, tts, gmt;
+   if(IsTester())
+     { conn=true; tc=(long)TimeCurrent(); tts=tc; gmt=tc-TesterOff(TimeCurrent());
+       if(TFault())
+         { if(TestGuardFault==1) conn=false;
+           else if(TestGuardFault==2) tc=tts-3600;
+           else if(TestGuardFault==3) { gmt=tts; tc=tts-3600; }
+           else gmt=tts-TFaultOff(); } }
+   else { conn=(bool)TerminalInfoInteger(TERMINAL_CONNECTED); tc=(long)TimeCurrent(); tts=(long)TimeTradeServer(); gmt=(long)TimeGMT(); }
+   why="";
+   if(!conn) { why="terminal not connected"; return false; }
+   if(MathAbs(tc-tts)>120) { why=StringFormat("no fresh tick: TimeCurrent %s vs TimeTradeServer %s (%I64d s)",TimeToString((datetime)tc,TIME_DATE|TIME_SECONDS),TimeToString((datetime)tts,TIME_DATE|TIME_SECONDS),tc-tts); return false; }
+   long raw=tts-gmt, r=(long)(MathRound(raw/1800.0)*1800);
+   if(MathAbs(raw-r)>120) { why=StringFormat("server offset %.3f h is not a whole/half hour",raw/3600.0); return false; }
+   if(r<-12*3600 || r>14*3600) { why=StringFormat("server offset %.1f h outside -12..+14 h",r/3600.0); return false; }
+   return true;
+  }
 datetime LondonT(datetime u) { return u+(EUDST(u)?3600:0); }
 datetime AmsT(datetime u)    { return u+(EUDST(u)?7200:3600); }
 string   Iso(long u)         { if(u<=0) return ""; string s=TimeToString((datetime)u,TIME_DATE|TIME_SECONDS); StringReplace(s,".","-"); StringReplace(s," ","T"); return s+"Z"; }
@@ -144,10 +177,10 @@ string ST(int st) { string a[5]={"waiting_for_range","armed","in_trade","done_fo
 void WriteJSON()
   {
    datetime now=NowUTC();
-   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"LondonBreakoutLive v1.04\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
+   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"LondonBreakoutLive v1.05\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"time_guard_ok\": %s,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
       Iso(now),AccountLabel,MinLotPolicy,(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO?"true":"false"),
       (TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false"),((TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&MQLInfoInteger(MQL_TRADE_ALLOWED))?"true":"false"),
-      AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_BALANCE),SrvOff()/3600.0,(newsOK?"true":"false"),nb,(halted?"true":"false"),dayStartEq,DayLossPct(),DailyLossPct,GapATRMult,thrNow[0],thrNow[1]);
+      AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_BALANCE),SrvOff()/3600.0,(newsOK?"true":"false"),nb,(timeOK?"true":"false"),(halted?"true":"false"),dayStartEq,DayLossPct(),DailyLossPct,GapATRMult,thrNow[0],thrNow[1]);
    for(int k=0;k<2;k++)
       j+=StringFormat("%s\n  \"%s\": {\"london_day\": %d, \"status\": \"%s\", \"range_high\": %.10g, \"range_low\": %.10g, \"side\": %d, \"position_id\": %I64u, \"lots\": %.2f, \"fill\": %.10g, \"sl\": %.10g, \"tp\": %.10g, \"pct_risk\": %.2f, \"note\": \"%s\"}",
          (k?",":""),SYM[k],S[k].day,ST(S[k].status),S[k].rh,S[k].rl,S[k].side,S[k].posid,S[k].lots,S[k].fill,S[k].sl,S[k].tp,S[k].pct_risk,S[k].note);
@@ -394,10 +427,13 @@ void Process(int k)
    if(S[k].day!=day && S[k].status!=2 && S[k].status!=4)
      { S[k].day=day; S[k].status=0; S[k].rh=0; S[k].rl=0; S[k].side=0; S[k].posid=0; S[k].note=""; S[k].nflag=0; S[k].pct_risk=0; SaveState(); }
    if(L.day_of_week==0 || L.day_of_week==6) return;
+   if(!timeOK) return;                       // time guard: no range building, no entries (guardian exits run in Guardian()/ManageOpen above)
+   if(S[k].status==1 && lmin>=420 && lmin<720 && armOff[k]!=SrvOff() && !(IsTester() && TestGuardBypass)) // range built before a restart or with another offset -> rebuild from bars
+     { S[k].status=0; S[k].rh=0; S[k].rl=0; Print("TIMEGUARD rebuilding ",s," range (built with offset ",(armOff[k]==INT_MIN?"unknown":DoubleToString(armOff[k]/3600.0,1)),", now ",SrvOff()/3600.0,")"); }
    if(S[k].status==0 && lmin>=420 && lmin<720)
      {
       if(TradedToday(k,now)) { S[k].status=3; S[k].note="already traded today (history)"; SaveState(); return; }
-      if(ComputeRange(k,now)) { S[k].status=1; chkMissed[k]=true; SaveState(); Print("ARMED ",s," day ",day," range ",S[k].rl," - ",S[k].rh); }
+      if(ComputeRange(k,now)) { S[k].status=1; armOff[k]=SrvOff(); chkMissed[k]=true; SaveState(); Print("ARMED ",s," day ",day," range ",S[k].rl," - ",S[k].rh); }
      }
    if(S[k].status==1)
      {
@@ -442,6 +478,12 @@ void Tick()
    if(!IsTester() && GlobalVariableGet(GVN)!=(double)ChartID()) { Print("another LondonBreakoutLive instance owns ",AccountLabel," - removing this one"); ExpertRemove(); return; }
    if((long)TimeLocal()-blocksLoaded>=60) LoadBlocks();
    Guardian();
+   string why=""; bool ok=TimeGuard(why); if(IsTester() && TestGuardBypass) { ok=true; why=""; }
+   if(!guardKnown || ok!=timeOK)
+     { if(ok) GEvent("time_guard_clear","ALL",StringFormat("connected; fresh tick; server offset %.1f h - range building and entries allowed",SrvOff()/3600.0),0,SrvOff()/3600.0);
+       else   GEvent("time_guard_block","ALL",why+" - no range building or entries; guardian exits stay active",0,0);
+       guardKnown=true; }
+   timeOK=ok;
    for(int k=0;k<2;k++) Process(k);
    if((long)NowUTC()-lastHB>=60) WriteJSON();
   }

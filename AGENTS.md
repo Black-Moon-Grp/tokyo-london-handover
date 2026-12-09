@@ -66,7 +66,7 @@ ATR(14) = simple average of true range over the last 14 **completed** M15 bars. 
 
 The headline backtest excludes the guardian. python/backtest.py --guardian gives a bar-level approximation.
 
-**EA v1.04 notes.**
+**EA v1.05 notes.**
 - Minimum-lot policy: default `MinLotPolicy=1` sends a real order at max(1%-risk lots, minimum lot) and logs the actual
   % risk. On a $1,000 account gold's 0.01 lot risks about 4.8% (median). `MinLotPolicy=0` uses shadow trades instead when
   the minimum lot would risk more than 1.5%.
@@ -75,6 +75,10 @@ The headline backtest excludes the guardian. python/backtest.py --guardian gives
 - A halt never auto-resumes; it needs a review by Red or the user, then the manual clear (`halt.json` deleted **and**
   `clear_halt.txt` created, restart). The webhook alert for a halt is sent by an external watchdog, not by the EA; never
   put the webhook URL or secret in this repository.
+- Server-time guard (1.05): no range building or entries until the terminal is connected, TimeCurrent is within 120 s of
+  TimeTradeServer and the offset is a whole/half hour in -12..+14 h. Guardian exits stay active. Tester-only inputs
+  `TestGuardFault` / `TestGuardFaultFromUTC` / `TestGuardFaultToUTC` / `TestGuardBypass` simulate failures (off by default,
+  ignored live).
 
 
 ## 4. Backtest procedure
@@ -140,7 +144,7 @@ Reference: mql5/TokyoLondonHandover.mq5 (one EA instance trades both symbols; at
   tag `vX.Y.Z` plus a GitHub Release.
 - **The repo/strategy version always equals the release tag.** It is stored in `strategy.yaml` (`spec_version`,
   `strategy.version`) and `python/handover/__init__.py` (`__version__`).
-- **The MQL5 EA version** (`#property version`, currently 1.03) **is bumped only when EA code changes.** Docs-only
+- **The MQL5 EA version** (`#property version`, currently 1.05) **is bumped only when EA code changes.** Docs-only
   or Python-only changes leave it alone.
 - No commit is made just to change version numbers. Version strings are updated inside the commit that carries the
   real change.

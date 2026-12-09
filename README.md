@@ -82,7 +82,7 @@ FOMC (14:00 New York, 18:00-19:00 London) is always after the 17:00 London close
    root-cause analysis and a re-backtest under the same rules (same in-sample/out-of-sample split, at least 300 trades,
    profit factor of at least 1 at double costs).
 
-**EA v1.04 behaviour (synced from the live EA).**
+**EA v1.05 behaviour (synced from the live EA).**
 - **Sizing / minimum lot.** Default `MinLotPolicy=1`: lots = max(1%-risk lots, broker minimum lot), so a real order is
   always sent and the *actual* % risk is logged (`pct_risk`, and a note "min lot used (x.xx% risk)"). On the $1,000 demo
   account the gold minimum of 0.01 lot risks about **4.8% (median)** per trade, well above the 1% target. The alternative
@@ -99,6 +99,12 @@ FOMC (14:00 New York, 18:00-19:00 London) is always after the 17:00 London close
 - **Strategy-tester guardian checks** (forced positions, see CHANGELOG v1.1.0): 2024-04-29 +0.43R, 2024-07-11 -0.46R,
   2024-10-25 -0.22R (gap exits), the 2024-08-02 weekend open did not trigger, a forced halt (limit lowered to 0.5%) closed
   the open position and halted. The past-stop ("through SL") exit was only checked by reading the code.
+- **Server-time guard (EA 1.05).** London windows come from GMT and the broker's server offset is measured live. Before
+  the terminal has synced, server time can equal GMT (offset 0), which would build the Asian range from bars 2-3 hours off.
+  The EA therefore builds no range and opens no trade until the terminal is connected, a fresh tick exists (TimeCurrent
+  within 120 s of TimeTradeServer) and the offset is a whole or half hour within -12..+14 h. A range built before a
+  restart (or with another offset) is rebuilt from bars once the guard clears. Guardian exits are never blocked.
+  Block/clear events are logged (`guardian_events.csv`, `time_guard_ok` in `state.json`).
 
 The headline backtest results below **do not include the guardian**. An approximate re-run with it is in the
 "Guardian re-run" table.
@@ -244,7 +250,7 @@ HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). 
   tag `vX.Y.Z` plus a GitHub Release.
 - **The repo/strategy version always equals the release tag.** It is stored in `strategy.yaml` (`spec_version`,
   `strategy.version`) and `python/handover/__init__.py` (`__version__`).
-- **The MQL5 EA version** (`#property version`, currently 1.03) **is bumped only when EA code changes.** Docs-only
+- **The MQL5 EA version** (`#property version`, currently 1.05) **is bumped only when EA code changes.** Docs-only
   or Python-only changes leave it alone.
 - No commit is made just to change version numbers. Version strings are updated inside the commit that carries the
   real change.
