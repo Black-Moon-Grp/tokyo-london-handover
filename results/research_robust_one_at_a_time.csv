@@ -1,0 +1,41 @@
+symbol,parameter,change_pct,value,IS_PF,IS_net_pct,OOS_PF,OOS_net_pct,OOS_trades
+USDJPY,range window L,-20,5.5,1.12,25.4,1.36,32.8,217
+USDJPY,range window L,-10,6.25,1.19,37.5,1.39,33.0,211
+USDJPY,range window L,0,7.0,1.22,39.3,1.38,28.8,206
+USDJPY,range window L,10,7.75,1.21,36.0,1.41,28.1,202
+USDJPY,range window L,20,8.5,1.16,26.6,1.44,28.6,200
+USDJPY,stop k x range,-20,0.8,1.31,69.9,1.45,41.4,206
+USDJPY,stop k x range,-10,0.9,1.25,51.3,1.38,31.3,206
+USDJPY,stop k x range,0,1.0,1.22,39.3,1.38,28.8,206
+USDJPY,stop k x range,10,1.1,1.24,38.4,1.39,26.2,206
+USDJPY,stop k x range,20,1.2,1.27,41.9,1.34,21.3,206
+USDJPY,entry window W,-20,4.0,1.21,37.4,1.47,33.1,193
+USDJPY,entry window W,-10,4.5,1.22,38.8,1.45,32.3,201
+USDJPY,entry window W,0,5.0,1.22,39.3,1.38,28.8,206
+USDJPY,entry window W,10,5.5,1.23,41.9,1.38,29.0,208
+USDJPY,entry window W,20,6.0,1.22,40.7,1.34,26.0,212
+USDJPY,target (XAU TP R / USDJPY exit time),-20,15.0,1.25,36.7,1.26,16.1,206
+USDJPY,target (XAU TP R / USDJPY exit time),-10,16.0,1.2,34.1,1.42,28.6,206
+USDJPY,target (XAU TP R / USDJPY exit time),0,17.0,1.22,39.3,1.38,28.8,206
+USDJPY,target (XAU TP R / USDJPY exit time),10,18.0,1.25,45.6,1.34,25.9,206
+USDJPY,target (XAU TP R / USDJPY exit time),20,19.0,1.26,49.7,1.38,30.5,206
+XAUUSD,range window L,-20,5.5,1.1,20.3,1.27,18.6,199
+XAUUSD,range window L,-10,6.25,1.11,21.9,1.36,22.5,189
+XAUUSD,range window L,0,7.0,1.1,18.4,1.33,19.5,181
+XAUUSD,range window L,10,7.75,1.07,12.1,1.33,18.9,176
+XAUUSD,range window L,20,8.5,1.05,9.0,1.48,25.1,170
+XAUUSD,stop k x range,-20,0.8,1.09,17.2,1.2,13.6,181
+XAUUSD,stop k x range,-10,0.9,1.06,11.8,1.33,20.9,181
+XAUUSD,stop k x range,0,1.0,1.1,18.4,1.33,19.5,181
+XAUUSD,stop k x range,10,1.1,1.12,21.1,1.32,17.7,181
+XAUUSD,stop k x range,20,1.2,1.11,17.2,1.34,17.6,181
+XAUUSD,entry window W,-20,4.0,1.08,15.6,1.39,22.4,175
+XAUUSD,entry window W,-10,4.5,1.09,17.2,1.37,21.5,178
+XAUUSD,entry window W,0,5.0,1.1,18.4,1.33,19.5,181
+XAUUSD,entry window W,10,5.5,1.1,18.7,1.31,18.3,185
+XAUUSD,entry window W,20,6.0,1.12,23.0,1.29,17.7,186
+XAUUSD,target (XAU TP R / USDJPY exit time),-20,0.8,1.08,13.8,1.24,13.2,181
+XAUUSD,target (XAU TP R / USDJPY exit time),-10,0.9,1.07,12.2,1.28,16.2,181
+XAUUSD,target (XAU TP R / USDJPY exit time),0,1.0,1.1,18.4,1.33,19.5,181
+XAUUSD,target (XAU TP R / USDJPY exit time),10,1.1,1.09,16.9,1.36,21.3,181
+XAUUSD,target (XAU TP R / USDJPY exit time),20,1.2,1.1,19.7,1.36,21.6,181

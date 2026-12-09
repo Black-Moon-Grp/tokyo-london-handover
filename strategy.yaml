@@ -1,0 +1,154 @@
+# Tokyo-London Handover Breakout - machine-readable strategy specification
+# Validate with strategy.schema.json. Times are wall-clock times in the named IANA time zone; implementations MUST convert
+# with a tz database (never with fixed offsets). All prices are BID unless stated otherwise.
+spec_version: "1.0.0"
+schema: strategy.schema.json
+strategy:
+  name: Tokyo-London Handover Breakout
+  id: tokyo-london-handover
+  version: "1.0.0"
+  status: research / demo forward test only - not financial advice
+  summary: >
+    Each London trading day, record the high and low of the Asian session (00:00-07:00 London). From 07:00 to 12:00 London,
+    enter in the direction of the first breakout of that range with a stop order; protective stop at the opposite side of
+    the range. USDJPY has no profit target and skips entries in the 10:00-10:59 Amsterdam hour and on Tuesdays. XAUUSD
+    takes profit at 1R from the fill. Everything is closed at 17:00 London. At most one trade per symbol per London day.
+    1% of equity is risked per trade. A risk guardian closes positions on price gaps and halts all trading at a 3% daily loss.
+
+data:
+  timeframe: M15                    # 15-minute bars, labelled by bar OPEN time
+  price_side: bid                   # research data are BID OHLC; buys fill at ask in live trading
+  bar_time_zone: UTC
+  required_history: "the current London day from 00:00 London (no indicator warm-up needed, except ATR(14) for the guardian)"
+  sources:
+    - "HistData.com Generic ASCII M1 (EST = UTC-5 fixed, BID) - research data to 2026-11"
+    - "Dukascopy datafeed BID_candles_min_1.bi5 (UTC) - top-up and reference downloader (python/fetch_data.py)"
+
+time_zones:
+  session: Europe/London            # range, entry window and close-out
+  filter: Europe/Amsterdam          # USDJPY hour/weekday filter, daily-loss day boundary, journal timestamps
+  notes:
+    - "Europe/London and Europe/Amsterdam switch DST at the same instant (01:00 UTC, last Sunday of March / October), so Amsterdam is always London + 1 h."
+    - "Japan has no DST. The Asian range therefore covers 09:00-16:00 JST in UK winter and 08:00-15:00 JST in UK summer."
+    - "Broker server time (often GMT+2/+3 following US DST) must never be used as session time. Convert server/bar times to UTC first."
+
+instruments:
+  USDJPY:
+    enabled: true
+    take_profit_r: null             # no target; exit by stop, guardian or 17:00 London close-out
+    entry_filter:
+      blocked_hours_amsterdam: [10]     # no NEW entries 10:00:00-10:59:59 Europe/Amsterdam (= 09:00-09:59 London)
+      blocked_weekdays_amsterdam: [Tue]
+      selection: "in-sample only (2023-12-01..2025-12-01): bucket lost in both IS years, in >=6/8 IS quarters, >=30 trades, and still negative without its worst trade; kept because OOS PF did not fall and OOS max DD did not deepen"
+    news_currencies: [USD, JPY]
+    leverage_cap: 30                # notional <= 30 x equity
+    contract_note: "P&L in JPY converted to USD at the exit price"
+  XAUUSD:
+    enabled: true
+    take_profit_r: 1.0              # TP = fill +/- 1.0 x |fill - stop|, set from the ACTUAL fill price
+    entry_filter:
+      blocked_hours_amsterdam: []
+      blocked_weekdays_amsterdam: []
+    news_currencies: [USD]
+    leverage_cap: 20
+
+rules:
+  trading_days: "Monday-Friday by London date. No trades on Saturday/Sunday. Holidays are not excluded explicitly; a day with no Asian-range bars produces no range and no trade."
+  asian_range:
+    start_london: "00:00"
+    end_london: "07:00"             # exclusive: M15 bars opening 00:00 .. 06:45 London
+    high: "max(high) of those bars"
+    low: "min(low) of those bars"
+    minimum_bars: 8                 # live EA: fewer than 8 M15 bars -> no range -> no trade that day
+    invalid_if: "high <= low"
+  entry:
+    order_type: stop                # buy stop at range high, sell stop at range low (OCO: first one triggered wins)
+    window_london: {start: "07:00", end: "12:00"}   # order live from 07:00:00 until 11:59:59 London
+    long_trigger: "price >= range_high"
+    short_trigger: "price <= range_low"
+    fill_model_backtest: "buy fills at max(bar_open, range_high), sell at min(bar_open, range_low); if both levels are hit inside one bar, take the side whose level is nearer the bar open"
+    fill_model_live: "market order when bid crosses the level (buy fills at ask)"
+    max_trades_per_symbol_per_day: 1    # per London date; a stopped-out trade is NOT re-entered
+    blocked_bar_semantics: "if the entry is blocked (hour/weekday filter or news) the order is suspended, not cancelled for the day; when the block ends the order is live again and, if price is already beyond the level, fills at the current price (backtest: next bar open)"
+    do_not_chase_missed: "live: if the level was already crossed in an unblocked bar while the bot was offline, skip the day"
+  stop_loss:
+    long: range_low                 # k = 1.0 x range below the range high
+    short: range_high
+    parameter_k: 1.0
+    type: "hard stop attached to the position; in the backtest the stop is checked before the target within a bar and on the entry bar"
+  take_profit: "per instrument take_profit_r (null = none)"
+  time_exit:
+    close_all_at_london: "17:00"    # market close at the first price at/after 17:00:00 London (backtest: open of the 17:00 bar)
+    also_close_on: "London date change (safety)"
+  no_overnight_positions: true
+
+position_sizing:
+  risk_per_trade_pct_of_equity: 1.0
+  equity_basis: "current account equity at entry (compounding)"
+  formula: "units = equity * 0.01 / |entry_fill - stop| (in account currency per unit); units = min(units, equity * leverage_cap / notional_per_unit)"
+  lot_rounding: "floor to the broker volume step"
+  min_lot_policy:
+    default: use_min_lot_and_log    # if the 1% size is below the minimum lot: trade the minimum lot and log the actual % risk
+    alternative: shadow_if_risk_above   # do not send the order if min-lot risk > max_min_lot_risk_pct; journal it as a virtual (shadow) trade
+    max_min_lot_risk_pct: 1.5
+  backtest: "fractional units, no lot rounding, starting equity 100,000 USD"
+  portfolio: "one shared account; each symbol risks 1% independently (max ~2% planned risk when both are open)"
+
+news_block:
+  applies_to: new entries only      # open positions keep their stop/target and are NOT closed by the news block
+  window: {minutes_before: 15, minutes_after: 60}
+  events:
+    - {currency: USD, event: "FOMC statement", symbols: [USDJPY, XAUUSD], source: federalreserve.gov}
+    - {currency: USD, event: "FOMC press conference", symbols: [USDJPY, XAUUSD], source: federalreserve.gov}
+    - {currency: USD, event: "CPI", symbols: [USDJPY, XAUUSD], source: bls.gov}
+    - {currency: USD, event: "NFP (Employment Situation)", symbols: [USDJPY, XAUUSD], source: bls.gov}
+    - {currency: JPY, event: "BoJ policy statement", symbols: [USDJPY], source: boj.or.jp, window_override: {minutes_before: 75, minutes_after: 90}, note: "release time not pre-announced; assumed 12:00 JST (03:00 UTC)"}
+    - {currency: JPY, event: "BoJ press conference", symbols: [USDJPY], source: "boj.or.jp / ForexFactory", note: "usually 15:30 JST"}
+  bar_semantics: "an M15 bar is blocked if [bar_open, bar_open+15min) overlaps [event-pre, event+post]"
+  calendar_file: calendar/news_calendar.csv   # columns event_utc,currency,event,source,local,pre_min,post_min; covers 2023-12-08..2027-04-13
+  calendar_requirement: "must cover every trading day the bot runs; refuse new entries (fail safe) if the calendar is missing, unparsable or ends before today"
+  practical_effect: "US releases (08:30 ET) fall at 12:30-13:30 London, after the entry window, so they rarely block entries; the BoJ press conference (06:30 UTC) can block the first 30-90 minutes of the USDJPY entry window"
+  external_override: "a supervisor/news agent may add ad-hoc block windows or block_all; an unparsable override blocks all entries"
+
+risk_guardian:
+  part_of_strategy: true
+  included_in_headline_backtest: false   # headline results exclude it; an approximate re-run is in results/summary_metrics.csv (config D/F)
+  gap_exit:
+    action: "close the affected position at market immediately"
+    triggers:
+      - {name: through_stop, rule: "position still open while price is beyond its SL by more than max(spread, 0.1 x ATR(14,M15)) (SL skipped by a gap)"}
+      - {name: tick_jump, rule: "|bid - previous bid| > 1.0 x ATR(14,M15)"}
+      - {name: bar_open_gap, rule: "|open(current M15 bar) - close(previous M15 bar)| > 1.0 x ATR(14,M15)"}
+      - {name: weekend_or_session_gap, rule: "first price after a weekend/session break beyond the SL or > 1.0 x ATR from the last price (covered by the triggers above)"}
+    atr: {period: 14, timeframe: M15, method: "simple moving average of true range, last COMPLETED bar"}
+    threshold_atr_mult: 1.0
+    through_stop_margin_atr_mult: 0.1
+  daily_loss_limit:
+    limit_pct: 3.0
+    measure: "(day_start_equity - current_equity) / day_start_equity, equity = balance + floating P&L"
+    day: "Europe/Amsterdam calendar day; day_start_equity = equity at the first check after 00:00 Amsterdam"
+    action: "close ALL positions of the strategy at market, cancel pending orders, HALT all new trading"
+    halt_persistence: "persist the halt (file + platform global variable); it survives restarts and NEVER auto-resumes"
+    resume_requires:
+      - "human / supervisor review"
+      - "root-cause analysis written down"
+      - "re-backtest under the same rules: IS 2023-12-01..2025-12-01 / OOS after, >=300 trades over the full window, PF >= 1 in IS and OOS, OOS PF >= 1 at 2x costs"
+      - "explicit manual clear (reference EA: delete halt.json AND create clear_halt.txt, then restart)"
+
+costs_backtest:
+  model: "each fill is moved against the trade by half the round-trip cost"
+  USDJPY: {round_trip_price: 0.012, breakdown: "1.0 pip spread+commission + 2 x 0.1 pip slippage"}
+  XAUUSD: {round_trip_price: 0.40, breakdown: "USD 0.30 spread+commission + 2 x USD 0.05 slippage"}
+  stress_test: "2x costs must keep OOS PF >= 1 (USDJPY 1.45, XAUUSD 1.30 for the spec configuration)"
+  swap: "not modelled - intraday strategy, flat by 17:00 London, never held over the 22:00/23:00 London rollover"
+  stop_slippage: "gap through the stop fills at the bar open"
+
+validation:
+  in_sample: {start: "2023-12-01", end: "2025-12-01"}
+  out_of_sample: {start: "2025-12-01", end: "data end (FX/gold 2026-11-13)"}
+  rules: ["IS PF >= 1", "OOS PF >= 1", ">= 300 trades over the full window", "OOS PF >= 1 at 2x costs", "parameter neighbourhood +/-20% robust (>=70% of 624 neighbours PF > 1 in IS and OOS)"]
+
+journal:
+  per_account_file: "trades.csv"
+  columns: [entry_time_amsterdam, exit_time_amsterdam, symbol, side, lots, entry, sl, tp, exit, pnl_usd, r, pct_risk, spread_at_entry, slippage, news_block_flag, note, mode, account_label, london_day, signal_time_utc, intended_price, position_id, exit_reason]
+  exit_reasons: [stop, tp, flat_17h_london, gap_exit, halt_close, manual/other]

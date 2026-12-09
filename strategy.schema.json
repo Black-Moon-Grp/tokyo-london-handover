@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "strategy.schema.json",
+  "title": "Tokyo-London Handover Breakout strategy spec",
+  "type": "object",
+  "required": [
+    "spec_version",
+    "strategy",
+    "data",
+    "time_zones",
+    "instruments",
+    "rules",
+    "position_sizing",
+    "news_block",
+    "risk_guardian",
+    "costs_backtest",
+    "validation"
+  ],
+  "properties": {
+    "spec_version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "strategy": {
+      "type": "object",
+      "required": [
+        "name",
+        "id",
+        "version"
+      ]
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "timeframe",
+        "price_side",
+        "bar_time_zone"
+      ],
+      "properties": {
+        "timeframe": {
+          "const": "M15"
+        },
+        "price_side": {
+          "enum": [
+            "bid",
+            "mid",
+            "ask"
+          ]
+        }
+      }
+    },
+    "time_zones": {
+      "type": "object",
+      "required": [
+        "session",
+        "filter"
+      ]
+    },
+    "instruments": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "take_profit_r",
+          "entry_filter",
+          "news_currencies",
+          "leverage_cap"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "take_profit_r": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "entry_filter": {
+            "type": "object",
+            "required": [
+              "blocked_hours_amsterdam",
+              "blocked_weekdays_amsterdam"
+            ],
+            "properties": {
+              "blocked_hours_amsterdam": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 23
+                }
+              },
+              "blocked_weekdays_amsterdam": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "Mon",
+                    "Tue",
+                    "Wed",
+                    "Thu",
+                    "Fri"
+                  ]
+                }
+              }
+            }
+          },
+          "news_currencies": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "leverage_cap": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        }
+      }
+    },
+    "rules": {
+      "type": "object",
+      "required": [
+        "asian_range",
+        "entry",
+        "stop_loss",
+        "time_exit"
+      ]
+    },
+    "position_sizing": {
+      "type": "object",
+      "required": [
+        "risk_per_trade_pct_of_equity",
+        "min_lot_policy"
+      ],
+      "properties": {
+        "risk_per_trade_pct_of_equity": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 5
+        }
+      }
+    },
+    "news_block": {
+      "type": "object",
+      "required": [
+        "window",
+        "events",
+        "calendar_file"
+      ]
+    },
+    "risk_guardian": {
+      "type": "object",
+      "required": [
+        "gap_exit",
+        "daily_loss_limit"
+      ],
+      "properties": {
+        "gap_exit": {
+          "type": "object",
+          "required": [
+            "threshold_atr_mult",
+            "atr"
+          ]
+        },
+        "daily_loss_limit": {
+          "type": "object",
+          "required": [
+            "limit_pct",
+            "day",
+            "halt_persistence",
+            "resume_requires"
+          ]
+        }
+      }
+    },
+    "costs_backtest": {
+      "type": "object"
+    },
+    "validation": {
+      "type": "object",
+      "required": [
+        "in_sample",
+        "out_of_sample"
+      ]
+    }
+  }
+}

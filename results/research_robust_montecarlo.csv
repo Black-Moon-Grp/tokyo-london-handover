@@ -1,0 +1,4 @@
+series,trades,hist_trade_maxdd_pct,shuffle_median_dd_pct,shuffle_p5_worst_dd_pct,boot_median_dd_pct,boot_p5_worst_dd_pct,boot_median_net_pct,boot_p5_net_pct,boot_prob_loss_pct
+USDJPY,632,-9.7,-14.5,-21.9,-14.8,-25.0,79.5,13.1,1.8
+XAUUSD,629,-13.9,-13.1,-20.1,-13.4,-23.5,41.5,-0.0,5.0
+portfolio,1261,-16.7,-17.0,-25.1,-17.2,-28.2,151.2,42.9,0.4
