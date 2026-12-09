@@ -4,6 +4,29 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.1.0] - 2026-12-09
+
+EA sync release (EA v1.04).
+
+- **What changed:** `mql5/TokyoLondonHandover.mq5` replaced by the current live EA (source v1.03, version string set to
+  1.04), sanitised. The EA now includes: gold sizing lots = max(1%-risk lots, 0.01 lot) with the actual % risk logged;
+  the single-instance lock; the risk guardian with gap exit at 1.0 x ATR(14, M15) (tick jump, M15 bar-open gap, and the
+  past-stop rule: price beyond the SL by more than max(spread, 0.1 x ATR)), and a 3% Amsterdam-day daily-loss halt that is
+  persisted (`halt.json` + terminal global variable) and cleared only manually. The halt webhook alert is sent by an
+  external watchdog script, not by the EA; neither the webhook URL nor the secret path is in this repository.
+  Sanitisation removed the account login and server name from the status and halt JSON and from the startup log line,
+  local `/workspace` paths from comments, and the `demo1k` folder/label defaults (now `LB\\demo` / `demo`).
+  Documented the guardian and these EA behaviours in README.md, strategy.yaml (risk_guardian) and AGENTS.md.
+  `strategy.yaml` and the Python `__version__` set to 1.1.0.
+- **Why:** approved sync so the repository EA matches the live EA (apart from sanitisation) and the guardian is documented.
+- **Backtest / tester impact:** no change to the Python backtest results. Strategy-tester guardian checks (forced
+  positions): 2024-04-29 gap exit +0.43R; 2024-07-11 gap exit -0.46R; 2024-10-25 (weekend open) gap exit -0.22R; the
+  2024-08-02 weekend open did not trigger a gap exit; a forced halt (limit lowered to 0.5%) closed the open position and
+  halted trading. The past-stop ("through SL") exit was only checked by reading the code, not in the tester.
+  On the $1,000 demo account gold's minimum 0.01 lot risks about 4.8% (median) per trade instead of 1%.
+  Gap exits on CPI/NFP jumps and weekend opens are intended (user rule). A halt never auto-resumes: it needs a review
+  by Red or the user.
+
 ## [v1.0.2] - 2026-12-09
 
 Docs/policy release (EA stays v1.03, EA code unchanged).
@@ -44,6 +67,7 @@ Initial release (commit 0f31033, EA v1.03).
   (USDJPY 632 trades / +79.5% unfiltered, 486 / +106.1% with the hour/Tuesday filter; XAUUSD 629 / +41.4%;
   portfolio +153.5%, max DD -16.7%, Sharpe 1.61). The guardian is not included in these headline results.
 
+[v1.1.0]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.1.0
 [v1.0.2]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.2
 [v1.0.1]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.0

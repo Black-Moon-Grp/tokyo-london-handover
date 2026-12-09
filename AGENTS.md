@@ -66,6 +66,17 @@ ATR(14) = simple average of true range over the last 14 **completed** M15 bars. 
 
 The headline backtest excludes the guardian. python/backtest.py --guardian gives a bar-level approximation.
 
+**EA v1.04 notes.**
+- Minimum-lot policy: default `MinLotPolicy=1` sends a real order at max(1%-risk lots, minimum lot) and logs the actual
+  % risk. On a $1,000 account gold's 0.01 lot risks about 4.8% (median). `MinLotPolicy=0` uses shadow trades instead when
+  the minimum lot would risk more than 1.5%.
+- Single-instance lock: only the newest EA instance per account label runs; older duplicates remove themselves.
+- Gap exits on CPI/NFP jumps and weekend opens are intended (user rule).
+- A halt never auto-resumes; it needs a review by Red or the user, then the manual clear (`halt.json` deleted **and**
+  `clear_halt.txt` created, restart). The webhook alert for a halt is sent by an external watchdog, not by the EA; never
+  put the webhook URL or secret in this repository.
+
+
 ## 4. Backtest procedure
 
     pip install -r requirements.txt

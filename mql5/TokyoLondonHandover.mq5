@@ -1,7 +1,7 @@
 //+------------------------------------------------------------------+
-//| TokyoLondonHandover.mq5 - Tokyo-London Handover Breakout EA       |
-//| (USDJPY + XAUUSD), reference implementation, DEMO accounts only.   |
-//| Rules = strategy.yaml / python/handover/signals.py                 |
+//| TokyoLondonHandover.mq5 - DEMO forward test of the two kept         |
+//| London-open breakouts.    |
+//| Rules = code/robust.py lb2 base / code/strategies.py london_breakout|
 //|  Range  : high/low of M15 bars 00:00-06:45 Europe/London (bid)      |
 //|  Entry  : stop entry when bid crosses range high (long) / low       |
 //|           (short), only 07:00-11:59 London, max 1 trade per London  |
@@ -12,18 +12,13 @@
 //|  USDJPY : no entries 10:00-10:59 Europe/Amsterdam, none on Tuesday  |
 //|  News   : no entries in windows from news_blocks_ea.csv (calendar   |
 //|           15 min before .. 60 min after, rounded to M15 bars, plus  |
-//|           optional supervisor hook), written by an external helper  |
+//|           optional supervisor news_block.json hook)       |
 //|  Size   : 1% of equity at the stop distance, leverage cap FX 30x,   |
 //|           gold 20x; if even the min lot risks > MaxMinLotRiskPct,   |
 //|           the trade is tracked as a SHADOW (virtual) trade instead  |
 //+------------------------------------------------------------------+
-//| Guard  : risk guardian (strategy.yaml risk_guardian): gap exit at   |
-//|          1.0 x ATR(14,M15) tick/bar-open jump or price through SL; |
-//|          3% daily loss (Amsterdam day) -> close all + persistent   |
-//|          HALT (halt.json + global var), cleared only manually.      |
-//+------------------------------------------------------------------+
 #property strict
-#property version "1.03"
+#property version "1.04"
 #include <Trade\Trade.mqh>
 
 input double RiskPct          = 1.0;
@@ -32,10 +27,10 @@ input long   MagicBase        = 26120900;
 input int    TesterOffsetMode = 1;    // tester only: 0 fixed TesterGMTOffset, 1 GMT+2/+3 by US DST, 2 by EU DST
 input int    TesterGMTOffset  = 2;
 input bool   UseNewsFile      = true;
-input string FilesDir         = "TLH\\demo";              // per-account folder under MQL5/Files
-input string NewsFile         = "TLH\\news_blocks_ea.csv"; // news windows: lines "start_utc_epoch,end_utc_epoch,SYMBOLS|ALL" (see AGENTS.md)
+input string FilesDir         = "LB\\demo";             // per-account folder under MQL5/Files
+input string NewsFile         = "LB\\news_blocks_ea.csv"; // shared news windows written by live/sync.py
 input int    MinLotPolicy     = 1;    // 1: lots = max(1%-risk lots, min lot) (real order, actual % risk logged); 0: shadow trade if min lot risks > MaxMinLotRiskPct
-input string AccountLabel     = "demo";   // free text used for file/global-variable names; do NOT put account numbers here
+input string AccountLabel     = "demo";   // free-text label; never put an account number here
 // ---- risk guardian ----
 input double GapATRMult       = 1.0;  // gap threshold = GapATRMult x ATR(14,M15) (tick-to-tick or M15 bar-open jump)
 input double SLGapATRMult     = 0.1;  // "through SL": price beyond SL by > max(spread, SLGapATRMult x ATR) while still open
@@ -70,7 +65,7 @@ struct SState
   };
 SState S[2];
 CTrade trade;
-string DIR = "TLH\\demo";
+string DIR = "LB\\demo";
 string GVN = "";
 // guardian state
 double lastBid[2] = {0,0}; datetime lastBar[2] = {0,0}; int atrH[2] = {INVALID_HANDLE,INVALID_HANDLE}; double thrNow[2] = {0,0};
@@ -127,7 +122,7 @@ void LogTrade(int k,string mode,long exit_utc,double exitp,string reason,double 
    string nf=""; if(S[k].nflag&1) nf="entry_delayed"; if(BlockOverlap(k,S[k].sig_utc,exit_utc)) nf+=(nf==""?"":"+")+"news_during_trade";
    string aut=(reason=="tp"?"TP hit":(reason=="stop"?"stop":(reason=="flat_17h_london"?"17:00 London close":reason)));
    if(StringFind(reason,"gap exit")==0) reason="gap_exit"; else if(StringFind(reason,"halt")==0) reason="halt_close";
-   string nt=aut+(S[k].note!=""?"; "+S[k].note:""); StringReplace(nt,",",";");
+   string nt=aut+(StringLen(S[k].note)>0?"; "+S[k].note:""); StringReplace(nt,",",";");
    string row=StringFormat("%s,%s,%s,%s,%.2f,%s,%s,%s,%s,%.2f,%.3f,%.2f,%s,%s,%s,%s,%s,%s,%d,%s,%s,%I64u,%s\n",
       AmsStr(S[k].sig_utc),AmsStr(exit_utc),s,(S[k].side>0?"long":"short"),S[k].lots,DoubleToString(S[k].fill,dg),DoubleToString(S[k].sl,dg),
       (S[k].tp>0?DoubleToString(S[k].tp,dg):""),DoubleToString(exitp,dg),pnl,r,S[k].pct_risk,DoubleToString(S[k].spread,dg),DoubleToString(slip,dg),nf,nt,
@@ -149,7 +144,7 @@ string ST(int st) { string a[5]={"waiting_for_range","armed","in_trade","done_fo
 void WriteJSON()
   {
    datetime now=NowUTC();
-   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"TokyoLondonHandover v1.03\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
+   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"LondonBreakoutLive v1.04\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
       Iso(now),AccountLabel,MinLotPolicy,(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO?"true":"false"),
       (TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false"),((TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&MQLInfoInteger(MQL_TRADE_ALLOWED))?"true":"false"),
       AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_BALANCE),SrvOff()/3600.0,(newsOK?"true":"false"),nb,(halted?"true":"false"),dayStartEq,DayLossPct(),DailyLossPct,GapATRMult,thrNow[0],thrNow[1]);
@@ -254,7 +249,7 @@ void Enter(int k,int side,MqlTick &t,datetime now)
      }
    S[k].lots=lots; S[k].risk_usd=loss1*lots; S[k].pct_risk=100.0*S[k].risk_usd/eq; S[k].status=2; SaveState();     // persisted BEFORE sending -> no duplicate after a crash
    trade.SetExpertMagicNumber(MagicBase+k); trade.SetTypeFillingBySymbol(s); trade.SetDeviationInPoints(50);
-   string cmt=StringFormat("TLH %s %d",s,S[k].day);
+   string cmt=StringFormat("LB %s %d",s,S[k].day);
    bool ok=(side>0? trade.Buy(lots,s,0,sl,0,cmt) : trade.Sell(lots,s,0,sl,0,cmt));
    uint rc=trade.ResultRetcode();
    if(!ok || (rc!=TRADE_RETCODE_DONE && rc!=TRADE_RETCODE_PLACED && rc!=TRADE_RETCODE_DONE_PARTIAL))
@@ -286,7 +281,7 @@ void ManageOpen(int k,datetime now,int day,int lmin)
           long en=HistoryDealGetInteger(d,DEAL_ENTRY);
           if(en==DEAL_ENTRY_OUT || en==DEAL_ENTRY_OUT_BY)
             { out=true; px=HistoryDealGetDouble(d,DEAL_PRICE); tx=(long)HistoryDealGetInteger(d,DEAL_TIME)-SrvOff(); long rs=HistoryDealGetInteger(d,DEAL_REASON);
-              why=(S[k].exitwhy!=""?S[k].exitwhy:rs==DEAL_REASON_SL?"stop":(rs==DEAL_REASON_TP?"tp":(rs==DEAL_REASON_EXPERT?"flat_17h_london":(rs==DEAL_REASON_SO?"stop_out":"manual/other")))); } }
+              why=(StringLen(S[k].exitwhy)>0?S[k].exitwhy:rs==DEAL_REASON_SL?"stop":(rs==DEAL_REASON_TP?"tp":(rs==DEAL_REASON_EXPERT?"flat_17h_london":(rs==DEAL_REASON_SO?"stop_out":"manual/other")))); } }
       if(!out) return;
       LogTrade(k,"real",tx,px,why,pnl); S[k].status=3; S[k].exitwhy=""; SaveState();
       return;
@@ -326,7 +321,7 @@ void GEvent(string type,string sym,string detail,double thr,double val)
       StringFormat("%s,%s,%s,%s,%s,%.5f,%.5f,%.2f,%.2f\n",AmsStr((long)NowUTC()),AccountLabel,type,sym,d,thr,val,AccountInfoDouble(ACCOUNT_EQUITY),dayStartEq));
    Print("GUARDIAN ",type," ",sym," ",detail);
   }
-void SaveDay() { AtomicWrite("day_start.txt",StringFormat("%d|%.2f\n",dayStartDate,dayStartEq)); GlobalVariableSet("TLH_daystart_"+AccountLabel,dayStartEq); }
+void SaveDay() { AtomicWrite("day_start.txt",StringFormat("%d|%.2f\n",dayStartDate,dayStartEq)); GlobalVariableSet("LB_daystart_"+AccountLabel,dayStartEq); }
 void LoadDay() { string t=ReadAll("day_start.txt"); string f[]; if(StringSplit(t,'|',f)>=2) { dayStartDate=(int)StringToInteger(f[0]); dayStartEq=StringToDouble(f[1]); } }
 void GapExit(int k,string why,double thr,double val)
   {
@@ -343,7 +338,7 @@ void GapCheck(int k)
    string s=SYM[k]; MqlTick t; if(!SymbolInfoTick(s,t) || t.bid<=0) return;
    double a=ATR(k); double thr=GapATRMult*a; thrNow[k]=thr;
    datetime bt=iTime(s,PERIOD_M15,0); bool newbar=(bt!=lastBar[k]); 
-   if((S[k].status==2 || S[k].status==4) && a>0 && S[k].exitwhy=="")
+   if((S[k].status==2 || S[k].status==4) && a>0 && StringLen(S[k].exitwhy)==0)
      {
       int sd=S[k].side; double m=MathMax(t.ask-t.bid,SLGapATRMult*a); string why=""; double val=0;
       if(sd>0 && S[k].sl>0 && t.bid<S[k].sl-m) { why=StringFormat("price through SL: bid %.5f < SL %.5f",t.bid,S[k].sl); val=S[k].sl-t.bid; }
@@ -420,15 +415,15 @@ void Process(int k)
 int OnInit()
   {
    DIR=FilesDir;
-   if(IsTester()) { DIR="TLHtest"; FF=FILE_COMMON; }
-   GVN="TLH_owner_"+AccountLabel; GlobalVariableSet(GVN,(double)ChartID());   // newest instance owns the account; older duplicates remove themselves
-   for(int k=0;k<2;k++) { ZeroMemory(S[k]); SymbolSelect(SYM[k],true); }
+   if(IsTester()) { DIR="LBtest"; FF=FILE_COMMON; }
+   GVN="LB_owner_"+AccountLabel; GlobalVariableSet(GVN,(double)ChartID());   // newest instance owns the account; older duplicates remove themselves
+   for(int k=0;k<2;k++) { ZeroMemory(S[k]); S[k].note=""; S[k].exitwhy=""; SymbolSelect(SYM[k],true); }
    if(!IsTester()) LoadState();
    if(!IsTester() && AccountInfoInteger(ACCOUNT_TRADE_MODE)!=ACCOUNT_TRADE_MODE_DEMO) { Print("NOT A DEMO ACCOUNT - refusing to run"); return INIT_FAILED; }
    for(int k=0;k<2;k++) { if(S[k].status==2 && !PosOpen(k) && S[k].posid==0) PosOpen(k); if(S[k].status==1) chkMissed[k]=true; }
    LoadBlocks();
    for(int k=0;k<2;k++) atrH[k]=iATR(SYM[k],PERIOD_M15,14);
-   HGV="TLH_HALT_"+AccountLabel; LoadDay();
+   HGV="LB_HALT_"+AccountLabel; LoadDay();
    if(!IsTester() && FileIsExist(P("clear_halt.txt"),FF) && !FileIsExist(P("halt.json"),FF))
      { GlobalVariableDel(HGV); FileMove(P("clear_halt.txt"),FF,P("cleared_halt_"+IntegerToString((long)TimeGMT())+".txt"),FF|FILE_REWRITE); GEvent("halt_cleared","ALL","manual clear file found and halt.json removed",0,0); }
    halted=GlobalVariableCheck(HGV) || FileIsExist(P("halt.json"),FF);
@@ -438,13 +433,13 @@ int OnInit()
    GEvent("init","ALL",StringFormat("guardian armed: gap threshold %.2f x ATR(14 M15); SL-gap margin max(spread; %.2f x ATR); daily loss limit %.2f%%; halted=%s",GapATRMult,SLGapATRMult,DailyLossPct,(halted?"yes":"no")),GapATRMult,DailyLossPct);
    EventSetTimer(1);
    SaveState();
-   Print("TokyoLondonHandover init: demo=",(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO)," offset_h ",SrvOff()/3600.0," news_ok ",newsOK," blocks ",nb);
+   Print("LondonBreakoutLive init: demo=",(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO)," offset_h ",SrvOff()/3600.0," news_ok ",newsOK," blocks ",nb);
    return INIT_SUCCEEDED;
   }
 void OnDeinit(const int reason) { EventKillTimer(); SaveState(); }
 void Tick()
   {
-   if(!IsTester() && GlobalVariableGet(GVN)!=(double)ChartID()) { Print("another TokyoLondonHandover instance owns ",AccountLabel," - removing this one"); ExpertRemove(); return; }
+   if(!IsTester() && GlobalVariableGet(GVN)!=(double)ChartID()) { Print("another LondonBreakoutLive instance owns ",AccountLabel," - removing this one"); ExpertRemove(); return; }
    if((long)TimeLocal()-blocksLoaded>=60) LoadBlocks();
    Guardian();
    for(int k=0;k<2;k++) Process(k);

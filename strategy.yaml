@@ -1,12 +1,12 @@
 # Tokyo-London Handover Breakout - machine-readable strategy specification
 # Validate with strategy.schema.json. Times are wall-clock times in the named IANA time zone; implementations MUST convert
 # with a tz database (never with fixed offsets). All prices are BID unless stated otherwise.
-spec_version: "1.0.2"
+spec_version: "1.1.0"
 schema: strategy.schema.json
 strategy:
   name: Tokyo-London Handover Breakout
   id: tokyo-london-handover
-  version: "1.0.2"
+  version: "1.1.0"
   status: research / demo forward test only - not financial advice
   summary: >
     Each London trading day, record the high and low of the Asian session (00:00-07:00 London). From 07:00 to 12:00 London,
@@ -134,6 +134,16 @@ risk_guardian:
       - "root-cause analysis written down"
       - "re-backtest under the same rules: IS 2023-12-01..2025-12-01 / OOS after, >=300 trades over the full window, PF >= 1 in IS and OOS, OOS PF >= 1 at 2x costs"
       - "explicit manual clear (reference EA: delete halt.json AND create clear_halt.txt, then restart)"
+
+  ea_implementation:
+    ea_version: "1.04"
+    source: mql5/TokyoLondonHandover.mq5   # identical to the live EA apart from sanitisation (no account numbers, logins, server names, local paths)
+    min_lot_policy: "default 1: lots = max(1%-risk lots, minimum lot), real order, actual % risk logged; 0: shadow trade if minimum-lot risk > 1.5%"
+    gold_min_lot_on_1000_usd_account: "0.01 lot risks about 4.8% (median) per trade"
+    single_instance_lock: "owner global variable per account label; a newer instance takes over, older duplicates remove themselves"
+  gap_exit_intended_triggers: "sudden jumps around major releases (e.g. US CPI, NFP) and weekend opens - intended behaviour (user rule)"
+  halt_review: "a halt never auto-resumes; it needs a review by Red (supervisor) or the user before the manual clear"
+  halt_alert: "external watchdog sends one signed webhook POST per halt when halt.json appears; the EA sends none; webhook URL and secret are not in this repo"
 
 costs_backtest:
   model: "each fill is moved against the trade by half the round-trip cost"

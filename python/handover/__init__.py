@@ -1,2 +1,2 @@
 """Tokyo-London Handover Breakout reference implementation."""
-__version__ = "1.0.2"
+__version__ = "1.1.0"

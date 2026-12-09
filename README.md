@@ -82,6 +82,24 @@ FOMC (14:00 New York, 18:00-19:00 London) is always after the 17:00 London close
    root-cause analysis and a re-backtest under the same rules (same in-sample/out-of-sample split, at least 300 trades,
    profit factor of at least 1 at double costs).
 
+**EA v1.04 behaviour (synced from the live EA).**
+- **Sizing / minimum lot.** Default `MinLotPolicy=1`: lots = max(1%-risk lots, broker minimum lot), so a real order is
+  always sent and the *actual* % risk is logged (`pct_risk`, and a note "min lot used (x.xx% risk)"). On the $1,000 demo
+  account the gold minimum of 0.01 lot risks about **4.8% (median)** per trade, well above the 1% target. The alternative
+  `MinLotPolicy=0` records a shadow (virtual) trade instead when the minimum lot would risk more than 1.5%.
+- **Single-instance lock.** Each account label has an owner global variable; a newer EA instance takes ownership and older
+  duplicates remove themselves, so two instances cannot trade the same account.
+- **Intended gap exits.** The gap exit (1.0 x ATR(14, M15)) also fires on sudden jumps around major releases such as US CPI
+  and NFP, and at weekend opens. This is intended (the user's rule), not a bug.
+- **Halt review.** A 3% Amsterdam-day halt never auto-resumes. It is persisted in `halt.json` and a terminal global
+  variable, survives restarts, and needs a review by Red or the user before a manual clear (delete `halt.json` **and**
+  create `clear_halt.txt`, then restart).
+- **Halt alert (webhook).** The EA itself sends no webhook. An external watchdog script notices `halt.json` and sends one
+  signed webhook POST per halt. Its webhook URL and secret are not part of this repository.
+- **Strategy-tester guardian checks** (forced positions, see CHANGELOG v1.1.0): 2024-04-29 +0.43R, 2024-07-11 -0.46R,
+  2024-10-25 -0.22R (gap exits), the 2024-08-02 weekend open did not trigger, a forced halt (limit lowered to 0.5%) closed
+  the open position and halted. The past-stop ("through SL") exit was only checked by reading the code.
+
 The headline backtest results below **do not include the guardian**. An approximate re-run with it is in the
 "Guardian re-run" table.
 
