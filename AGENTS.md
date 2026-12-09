@@ -122,3 +122,14 @@ Reference: mql5/TokyoLondonHandover.mq5 (one EA instance trades both symbols; at
 - [ ] Only one bot instance is attached to the account; watchdog and heartbeat are running.
 - [ ] USDJPY: today is not Tuesday (Amsterdam); remember 10:00-10:59 Amsterdam is blocked.
 - [ ] Journal file is writable; yesterday's trades were logged with all columns.
+
+## Versioning
+
+- Versions follow [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH. The current repo version is
+  listed in `strategy.yaml` (`spec_version`, `strategy.version`); the MQL5 EA has its own `#property version`
+  (currently 1.03).
+- **Every change** (rules, parameters, code, docs) bumps both the repo/strategy version and the EA version string.
+- **Every change** gets a [CHANGELOG.md](CHANGELOG.md) entry saying **what changed**, **why**, and the **backtest
+  impact** (re-run the backtest and state whether the results changed).
+- **Every version** gets an **annotated tag** (`vX.Y.Z`) and a **GitHub Release** created from that tag.
+- **Never** force-push, rewrite history, or delete tags or releases. Fix mistakes with a new follow-up version.

@@ -219,3 +219,14 @@ double costs.
 
 Data sources: Dukascopy historical data feed (https://www.dukascopy.com/swiss/english/marketwatch/historical/) and
 HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). Check their terms before use.
+
+## Versioning
+
+- Versions follow [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH. The current repo version is
+  listed in `strategy.yaml` (`spec_version`, `strategy.version`); the MQL5 EA has its own `#property version`
+  (currently 1.03).
+- **Every change** (rules, parameters, code, docs) bumps both the repo/strategy version and the EA version string.
+- **Every change** gets a [CHANGELOG.md](CHANGELOG.md) entry saying **what changed**, **why**, and the **backtest
+  impact** (re-run the backtest and state whether the results changed).
+- **Every version** gets an **annotated tag** (`vX.Y.Z`) and a **GitHub Release** created from that tag.
+- **Never** force-push, rewrite history, or delete tags or releases. Fix mistakes with a new follow-up version.
