@@ -1,12 +1,12 @@
 # Tokyo-London Handover Breakout - machine-readable strategy specification
 # Validate with strategy.schema.json. Times are wall-clock times in the named IANA time zone; implementations MUST convert
 # with a tz database (never with fixed offsets). All prices are BID unless stated otherwise.
-spec_version: "1.0.0"
+spec_version: "1.0.2"
 schema: strategy.schema.json
 strategy:
   name: Tokyo-London Handover Breakout
   id: tokyo-london-handover
-  version: "1.0.0"
+  version: "1.0.2"
   status: research / demo forward test only - not financial advice
   summary: >
     Each London trading day, record the high and low of the Asian session (00:00-07:00 London). From 07:00 to 12:00 London,

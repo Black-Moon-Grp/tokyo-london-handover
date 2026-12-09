@@ -222,11 +222,14 @@ HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). 
 
 ## Versioning
 
-- Versions follow [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH. The current repo version is
-  listed in `strategy.yaml` (`spec_version`, `strategy.version`); the MQL5 EA has its own `#property version`
-  (currently 1.03).
-- **Every change** (rules, parameters, code, docs) bumps both the repo/strategy version and the EA version string.
-- **Every change** gets a [CHANGELOG.md](CHANGELOG.md) entry saying **what changed**, **why**, and the **backtest
-  impact** (re-run the backtest and state whether the results changed).
-- **Every version** gets an **annotated tag** (`vX.Y.Z`) and a **GitHub Release** created from that tag.
+- Versions follow [semantic versioning](https://semver.org/): MAJOR.MINOR.PATCH, and each release has an annotated
+  tag `vX.Y.Z` plus a GitHub Release.
+- **The repo/strategy version always equals the release tag.** It is stored in `strategy.yaml` (`spec_version`,
+  `strategy.version`) and `python/handover/__init__.py` (`__version__`).
+- **The MQL5 EA version** (`#property version`, currently 1.03) **is bumped only when EA code changes.** Docs-only
+  or Python-only changes leave it alone.
+- No commit is made just to change version numbers. Version strings are updated inside the commit that carries the
+  real change.
+- Every change gets a [CHANGELOG.md](CHANGELOG.md) entry saying **what changed**, **why**, and the **backtest
+  impact**.
 - **Never** force-push, rewrite history, or delete tags or releases. Fix mistakes with a new follow-up version.

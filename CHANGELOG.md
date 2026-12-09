@@ -4,6 +4,21 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.0.2] - 2026-12-09
+
+Docs/policy release (EA stays v1.03, EA code unchanged).
+
+- **What changed:** rewrote the versioning policy in this CHANGELOG and in the Versioning sections of README.md and
+  AGENTS.md: the repo/strategy version always equals the release tag; the EA `#property version` is bumped only
+  when EA code changes; no commit is made just to change version numbers. Added a release checklist to AGENTS.md,
+  including a backup step: after every release write a full git bundle (`git bundle create <file> --all`) to
+  `/workspace/trading-research/repo-backups/tokyo-london-handover-<tag>.bundle` and verify it with
+  `git bundle verify`. Set `strategy.yaml` `spec_version` and `strategy.version` and the Python
+  `__version__` to 1.0.2 to match this tag.
+- **Why:** supervisor decision to make the repo version track the release tag and to stop number-only commits,
+  and to keep an offline backup of the repository after each release.
+- **Backtest impact:** none.
+
 ## [v1.0.1] - 2026-12-09
 
 Docs-only release.
@@ -29,5 +44,6 @@ Initial release (commit 0f31033, EA v1.03).
   (USDJPY 632 trades / +79.5% unfiltered, 486 / +106.1% with the hour/Tuesday filter; XAUUSD 629 / +41.4%;
   portfolio +153.5%, max DD -16.7%, Sharpe 1.61). The guardian is not included in these headline results.
 
+[v1.0.2]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.2
 [v1.0.1]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.1
 [v1.0.0]: https://github.com/Black-Moon-Grp/tokyo-london-handover/releases/tag/v1.0.0
