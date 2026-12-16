@@ -228,6 +228,7 @@ double costs.
 | python/backtest.py | Reproduces the results (metrics CSV, trade lists, equity charts) |
 | python/fetch_data.py | Downloads M15 BID data from Dukascopy (optionally HistData); no data are bundled |
 | mql5/TokyoLondonHandover.mq5 | MetaTrader 5 Expert Advisor (demo accounts only), including the risk guardian |
+| mql5/experts/ | Sanitised archive of every EA version of this system and the LBProbe helper, with INDEX.md |
 | tests/ | pytest on small committed M15 samples |
 | calendar/news_calendar.csv | News events used by the block |
 | results/ | Summary metrics, robustness tables and charts |

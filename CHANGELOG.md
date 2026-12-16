@@ -4,6 +4,22 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.3.0] - 2026-12-16
+
+Content release: archive of every expert of this system (no EA code change; EA stays at 1.05).
+
+- **What changed:** new folder `mql5/experts/` with sanitised sources of every distinct EA/script version found, plus `mql5/experts/INDEX.md`
+  listing each file, its version, the account label it ran on, original and sanitised SHA-256, and what was sanitised:
+  `LondonBreakoutLive_v1.03.mq5` (live, demo1k), `LondonBreakoutLive_v1.04.mq5` (live, demo100k backup / tester),
+  `LondonBreakoutLive_v1.05.mq5` (live, demo100k), `TokyoLondonHandover_v1.03.mq5` (repo EA as released in v1.0.0),
+  `LBProbe_v1.00.mq5` (read-only probe helper) and `LBProbe_v1.00_pre_syncwait.mq5` (earlier probe build).
+  `mql5/TokyoLondonHandover.mq5` is unchanged.
+- **Sanitising:** same approach as the existing repo 1.05 copy: local paths removed from comments, default account labels
+  neutralised to `demo`, account login and server no longer written to `state.json`, `halt.json`, the init log or the probe output.
+  No EA logic changed. No compiled `.ex5` binaries committed.
+- **Why:** user request (16 Dec 2026, 10:22 Tehran) to put all experts of this trading system in the repo.
+- **Backtest impact:** none. `strategy.yaml` and the Python `__version__` set to 1.3.0.
+
 ## [v1.2.0] - 2026-12-09
 
 EA fix release (EA v1.05).
