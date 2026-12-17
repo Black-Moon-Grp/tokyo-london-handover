@@ -4,6 +4,39 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.4.0] - 2026-12-17
+
+EA reliability release (EA v1.06).
+
+- **Root cause of the missed entries on 16 and 17 Dec 2026:** the host machine running both demo terminals was paused, so the
+  terminals and the EA did not run at all during the London entry window. The host platform log records "box pause detected"
+  for 287.7 min on 16 Dec (10:44:54-15:32:46 Tehran = 07:14-12:02 London) and 290.8 min on 17 Dec (10:44-15:35 Tehran =
+  07:14-12:05 London). Both terminals' expert logs have no lines inside those windows, and on resume both logged a lost
+  connection within milliseconds of each other. Every expected entry fell inside a pause: 16 Dec USDJPY long 08:00 London and
+  XAUUSD short 09:30 London; 17 Dec USDJPY long 07:06 London and XAUUSD long 07:25 London. The "stalled ticks" seen on 17 Dec
+  were the pause itself.
+- **EA defects found (they did not cause these misses):** the missed-breakout check ran only once, at arm time, and only on
+  completed M15 bars; at 12:00 London the note "no breakout 07:00-12:00 London" was written without checking price data;
+  skipped entries (news block, USDJPY filter, stale quote, time guard) were not logged; a late arm could accept the side
+  opposite to the backtest's.
+- **What changed in EA 1.06:**
+  - Outage detection: the EA not running for more than 30 s (host pause), disconnect, stalled `TimeCurrent`, or a symbol quote older than 300 s.
+  - After every outage, and when arming late, the gap is re-checked on M1 bars (blocked minutes skipped). No breakout: stay armed.
+    Breakout in an earlier M15 bar: "missed - not chased", because the backtest entered in that bar. Breakout in the current M15 bar:
+    entry still allowed until that bar ends, same side only.
+  - The end-of-window note comes from an M1 scan of 07:00-12:00 London; "no breakout" is written only if none is found.
+  - Every skipped or rejected entry is logged with its reason in `entry_events.csv`.
+  - Guardian (gap exit, 3% daily halt with persistence and manual clear, 17:00 London flat), strategy rules, hours, server-time logic and sizing are unchanged.
+- **Verification:** compiles with 0 errors. Strategy Tester replay (real ticks, live news blocks) of 16 Dec: uninterrupted, USDJPY long
+  08:00 London and XAUUSD short 09:30 London; with the real pause replayed, no entry (the window had closed on resume) but correct
+  "not entered" notes. Short pauses: catch-up entry inside the same M15 bar, "missed - not chased" once the bar has passed.
+  17 Dec was checked with a tick simulation on broker data (the tester excludes the current day). The Python 3-year reproduction is
+  unchanged (USDJPY PF 1.472 / 486 trades; XAUUSD PF 1.158 / 629 trades). The guardian tester cases give identical trades and events.
+- **Limitation:** if the host is paused for the whole entry window, no EA version can enter; the host must stay awake during
+  07:00-17:00 London on trading days.
+- **Files:** `mql5/experts/LondonBreakoutLive_v1.06.mq5` (new, sanitised like the earlier versions) and `mql5/TokyoLondonHandover.mq5`
+  updated to sanitised 1.06. `strategy.yaml` and `python/handover/__init__.py` set to 1.4.0; `ea_version` 1.06.
+
 ## [v1.3.0] - 2026-12-16
 
 Content release: archive of every expert of this system (no EA code change; EA stays at 1.05).

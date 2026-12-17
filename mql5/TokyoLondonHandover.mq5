@@ -20,9 +20,19 @@
 //|           terminal is connected, TimeCurrent is within 120 s of    |
 //|           TimeTradeServer and the server offset is a whole/half    |
 //|           hour in -12..+14 h; guardian exits always stay active   |
+//|  Gap guard (1.06): an outage = EA not running (host/terminal frozen,|
+//|           Tick() not called for > 30 s), terminal disconnected,    |
+//|           TimeCurrent stalled (> 120 s) or the symbol quote stale  |
+//|           (> 300 s). After every outage, and when arming late, the |
+//|           gap is re-checked on M1 bars: an unblocked breakout in an |
+//|           EARLIER M15 bar is not chased (the backtest entered then);|
+//|           one in the CURRENT M15 bar may still be entered, same    |
+//|           side only. Every skipped entry is logged with its reason |
+//|           (entry_events.csv); "no breakout" is written only when   |
+//|           the M1 bars of 07:00-12:00 London really show none.      |
 //+------------------------------------------------------------------+
 #property strict
-#property version "1.05"
+#property version "1.06"
 #include <Trade\Trade.mqh>
 
 input double RiskPct          = 1.0;
@@ -47,10 +57,12 @@ input double TestSLATR        = 20;   // SL distance of the forced entry in ATR(
 input bool   TestNoFlat       = false;// keep the forced position over the 17:00 London flat (weekend-gap test)
 input bool   TestOnly         = false;// no strategy entries, only the forced one
 input int    TestGuardFault   = 0;    // tester only: simulate a time-guard failure: 0 none, 1 disconnected, 2 stale tick (TimeCurrent 1 h behind),
-                                      //   3 pre-sync (server time = GMT -> offset 0, stale tick), 4 offset +2:17 (not whole/half hour), 5 offset +15 h
+                                      //   3 pre-sync (server time = GMT -> offset 0, stale tick), 4 offset +2:17 (not whole/half hour), 5 offset +15 h,
+                                      //   6 EA frozen (no Tick() at all in the window = host suspend / hung terminal)
 input datetime TestGuardFaultFromUTC = 0; // tester only: fault window start (UTC)
 input datetime TestGuardFaultToUTC   = 0; // tester only: fault window end (UTC)
 input bool   TestGuardBypass  = false;// tester only: disable the time guard (reproduces the 1.04 behaviour)
+input bool   TestUseNewsFile  = false;// tester only: load news blocks from Common\Files\LBnews\news_blocks_ea.csv (replays the live news filter)
 
 string SYM[2]  = {"USDJPY","XAUUSD"};
 double TPR[2]  = {0.0, 1.0};
@@ -83,6 +95,11 @@ int    FF  = 0;
 long   bS[], bE[]; string bY[]; int nb = 0; long blocksLoaded = 0; bool newsOK = false;
 long   lastHB = 0;
 bool   timeOK = false; bool guardKnown = false; int armOff[2] = {INT_MIN,INT_MIN};   // time guard state (armOff: offset the range was built with)
+// 1.06 gap guard state: gapFrom = UTC start of an outage still to be re-checked (0 none, -1 from 07:00 London)
+#define FREEZE_SEC 30
+long   lastRunUTC = 0; long gTcU = 0; string guardWhy = "";
+long   gapFrom[2] = {0,0}; long gapScanT0[2] = {0,0}; long missBar[2] = {0,0}; int missSide[2] = {0,0};
+string lastSkip[2] = {"",""}; long lastSkipT[2] = {0,0};
 
 //---------------- time helpers ----------------
 datetime NthSunday(int y,int m,int n)
@@ -115,7 +132,7 @@ bool TimeGuard(string &why)
            else if(TestGuardFault==3) { gmt=tts; tc=tts-3600; }
            else gmt=tts-TFaultOff(); } }
    else { conn=(bool)TerminalInfoInteger(TERMINAL_CONNECTED); tc=(long)TimeCurrent(); tts=(long)TimeTradeServer(); gmt=(long)TimeGMT(); }
-   why="";
+   why=""; gTcU=tc-(tts-gmt);            // 1.06: last tick time in UTC (start of a stall)
    if(!conn) { why="terminal not connected"; return false; }
    if(MathAbs(tc-tts)>120) { why=StringFormat("no fresh tick: TimeCurrent %s vs TimeTradeServer %s (%I64d s)",TimeToString((datetime)tc,TIME_DATE|TIME_SECONDS),TimeToString((datetime)tts,TIME_DATE|TIME_SECONDS),tc-tts); return false; }
    long raw=tts-gmt, r=(long)(MathRound(raw/1800.0)*1800);
@@ -177,7 +194,7 @@ string ST(int st) { string a[5]={"waiting_for_range","armed","in_trade","done_fo
 void WriteJSON()
   {
    datetime now=NowUTC();
-   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"LondonBreakoutLive v1.05\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"time_guard_ok\": %s,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
+   string j=StringFormat("{\n \"heartbeat_utc\": \"%s\",\n \"ea\": \"LondonBreakoutLive v1.06\",\n \"label\": \"%s\",\n \"min_lot_policy\": %d,\n \"demo\": %s,\n \"connected\": %s,\n \"algo_trading_allowed\": %s,\n \"equity\": %.2f,\n \"balance\": %.2f,\n \"server_gmt_offset_h\": %.1f,\n \"news_file_ok\": %s,\n \"news_blocks_loaded\": %d,\n \"time_guard_ok\": %s,\n \"halted\": %s,\n \"day_start_equity\": %.2f,\n \"day_loss_pct\": %.2f,\n \"daily_loss_limit_pct\": %.2f,\n \"gap_threshold\": \"%.2f x ATR(14,M15): USDJPY %.4f, XAUUSD %.3f\",\n \"symbols\": {",
       Iso(now),AccountLabel,MinLotPolicy,(AccountInfoInteger(ACCOUNT_TRADE_MODE)==ACCOUNT_TRADE_MODE_DEMO?"true":"false"),
       (TerminalInfoInteger(TERMINAL_CONNECTED)?"true":"false"),((TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)&&MQLInfoInteger(MQL_TRADE_ALLOWED))?"true":"false"),
       AccountInfoDouble(ACCOUNT_EQUITY),AccountInfoDouble(ACCOUNT_BALANCE),SrvOff()/3600.0,(newsOK?"true":"false"),nb,(timeOK?"true":"false"),(halted?"true":"false"),dayStartEq,DayLossPct(),DailyLossPct,GapATRMult,thrNow[0],thrNow[1]);
@@ -206,8 +223,9 @@ void LoadState()
 void LoadBlocks()
   {
    blocksLoaded=(long)TimeLocal();
-   if(!UseNewsFile || IsTester()) { newsOK=!UseNewsFile; return; }
-   string t=""; if(FileIsExist(NewsFile)) { int h=FileOpen(NewsFile,FILE_READ|FILE_BIN|FILE_SHARE_READ); if(h!=INVALID_HANDLE) { uchar a[]; int sz=(int)FileSize(h); if(sz>0) { FileReadArray(h,a,0,sz); t=CharArrayToString(a,0,sz,CP_UTF8); } FileClose(h); } } if(t=="") { newsOK=false; nb=0; return; }
+   if(IsTester() ? !TestUseNewsFile : !UseNewsFile) { newsOK=!UseNewsFile; return; }
+   string nfn=(IsTester()?"LBnews\\news_blocks_ea.csv":NewsFile); int nfl=(IsTester()?FILE_COMMON:0);
+   string t=""; if(FileIsExist(nfn,nfl)) { int h=FileOpen(nfn,FILE_READ|FILE_BIN|FILE_SHARE_READ|nfl); if(h!=INVALID_HANDLE) { uchar a[]; int sz=(int)FileSize(h); if(sz>0) { FileReadArray(h,a,0,sz); t=CharArrayToString(a,0,sz,CP_UTF8); } FileClose(h); } } if(t=="") { newsOK=false; nb=0; return; }
    string lines[]; int n=StringSplit(t,'\n',lines); ArrayResize(bS,n); ArrayResize(bE,n); ArrayResize(bY,n); nb=0;
    for(int i=0;i<n;i++)
      {
@@ -256,9 +274,9 @@ void Enter(int k,int side,MqlTick &t,datetime now)
   {
    string s=SYM[k];
    double price=(side>0?t.ask:t.bid), sl=(side>0?S[k].rl:S[k].rh);
-   if((side>0 && sl>=t.bid) || (side<0 && sl<=t.ask)) { S[k].status=3; S[k].note="invalid stop vs price"; SaveState(); return; }
+   if((side>0 && sl>=t.bid) || (side<0 && sl<=t.ask)) { S[k].status=3; S[k].note="invalid stop vs price"; SaveState(); EEvent(k,"reject",StringFormat("invalid stop vs price: side %d bid %.5f ask %.5f sl %.5f",side,t.bid,t.ask,sl)); return; }
    double eq=AccountInfoDouble(ACCOUNT_EQUITY), risk=eq*RiskPct/100.0, loss1=0;
-   if(!OrderCalcProfit(side>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL,s,1.0,price,sl,loss1) || loss1==0) { Print("calcprofit fail ",s); return; }
+   if(!OrderCalcProfit(side>0?ORDER_TYPE_BUY:ORDER_TYPE_SELL,s,1.0,price,sl,loss1) || loss1==0) { Print("calcprofit fail ",s); Skip(k,"OrderCalcProfit failed - entry retried on the next tick"); return; }
    loss1=MathAbs(loss1);
    double cs=SymbolInfoDouble(s,SYMBOL_TRADE_CONTRACT_SIZE);
    double notional1=(SymbolInfoString(s,SYMBOL_CURRENCY_BASE)=="USD"? cs : price*cs);
@@ -287,7 +305,7 @@ void Enter(int k,int side,MqlTick &t,datetime now)
    uint rc=trade.ResultRetcode();
    if(!ok || (rc!=TRADE_RETCODE_DONE && rc!=TRADE_RETCODE_PLACED && rc!=TRADE_RETCODE_DONE_PARTIAL))
      { Sleep(500); if(PosOpen(k)) { S[k].note="send reported error but position exists"; SaveState(); return; }
-       S[k].status=3; S[k].note=StringFormat("order rejected rc=%u",rc); SaveState(); Print("REJECT ",s," rc ",rc); return; }
+       S[k].status=3; S[k].note=StringFormat("order rejected rc=%u",rc); SaveState(); Print("REJECT ",s," rc ",rc); EEvent(k,"reject",S[k].note); return; }
    S[k].fill=trade.ResultPrice(); ulong deal=trade.ResultDeal();
    if(deal>0 && HistoryDealSelect(deal)) S[k].posid=(ulong)HistoryDealGetInteger(deal,DEAL_POSITION_ID);
    if(S[k].posid==0) PosOpen(k);
@@ -331,18 +349,50 @@ void ManageOpen(int k,datetime now,int day,int lmin)
       LogTrade(k,"shadow",(long)now,px,why,pnl); S[k].status=3; SaveState();
      }
   }
-bool chkMissed[2] = {false,false};
-// A breakout that happened while the EA was not running (late start / restart) is NOT chased: the backtest would have
-// entered earlier at the level. Only unblocked, completed M15 bars since 07:00 London count.
-bool MissedBreakout(int k,datetime now)
+string HM(long u) { return TimeToString(LondonT((datetime)u),TIME_MINUTES); }   // London HH:MM
+void EEvent(int k,string ev,string detail)
   {
-   datetime a=LondonMidUTC(now)+7*3600, cur=now-(now%900); int off=SrvOff();
-   if(cur<=a) return false;
-   MqlRates r[]; int n=CopyRates(SYM[k],PERIOD_M15,a+off,cur+off-1,r);
+   string d=detail; StringReplace(d,",",";"); MqlTick t; double b=0; if(SymbolInfoTick(SYM[k],t)) b=t.bid;
+   AppendLine("entry_events.csv","time_ams,account,symbol,event,detail,bid,range_low,range_high\n",
+      StringFormat("%s,%s,%s,%s,%s,%.10g,%.10g,%.10g\n",AmsStr((long)NowUTC()),AccountLabel,SYM[k],ev,d,b,S[k].rl,S[k].rh));
+   Print("ENTRYLOG ",SYM[k]," ",ev," ",detail);
+  }
+// a skipped entry is logged when its reason changes, and at most every 900 s for the same reason
+void Skip(int k,string why) { long n=(long)NowUTC(); if(why==lastSkip[k] && n-lastSkipT[k]<900) return; lastSkip[k]=why; lastSkipT[k]=n; EEvent(k,"skip",why); }
+bool Beyond(int k) { MqlTick t; if(S[k].rh<=0 || !SymbolInfoTick(SYM[k],t) || t.bid<=0) return false; return t.bid>=S[k].rh || t.bid<=S[k].rl; }
+void SkipIfBeyond(int k,string why) { if(S[k].status==1 && Beyond(k)) Skip(k,"price beyond the range but "+why); }
+void OpenGap(int k,long st) { if(gapFrom[k]==0 || (gapFrom[k]>0 && st<gapFrom[k])) gapFrom[k]=st; }
+// First unblocked M1 bar in [fromU,toU) (clipped to 07:00-12:00 London) whose high/low reached the range, as the backtest
+// (M15 stop entry at max(open, level) in the first unblocked bar that touches it) would see it.
+// Returns -1 = M1 history does not yet cover the interval (retry), 0 = none, 1 = found (whenU = bar start UTC, px, side).
+int BreachScan(int k,datetime now,long fromU,long toU,long &whenU,double &px,int &side)
+  {
+   long w0=(long)LondonMidUTC(now)+7*3600, w1=w0+5*3600; int off=SrvOff();
+   long a=(fromU>w0?fromU:w0); a-=a%60; long b=(toU<w1?toU:w1); b-=b%60;
+   whenU=0; px=0; side=0;
+   if(b<=a) return 0;
+   MqlRates r[]; int n=CopyRates(SYM[k],PERIOD_M1,(datetime)(a+off),(datetime)(b+off-1),r);
+   if(n<=0) return -1;
+   if((long)r[n-1].time-off < b-180) return -1;
    for(int i=0;i<n;i++)
-     { datetime bu=r[i].time-off; if(bu<a || bu>=cur) continue; if(NewsBlocked(k,bu) || FilterBlocked(k,bu)) continue;
-       if(r[i].high>=S[k].rh || r[i].low<=S[k].rl) return true; }
-   return false;
+     { long bu=(long)r[i].time-off; if(bu<a || bu>=b) continue; if(NewsBlocked(k,(datetime)bu) || FilterBlocked(k,(datetime)bu)) continue;
+       bool up=(r[i].high>=S[k].rh), dn=(r[i].low<=S[k].rl);
+       if(!up && !dn) continue;
+       if(up && dn) { up=(MathAbs(S[k].rh-r[i].open)<=MathAbs(r[i].open-S[k].rl)); dn=!up; }
+       whenU=bu; side=(up?1:-1); px=(up?MathMax(r[i].open,S[k].rh):MathMin(r[i].open,S[k].rl)); return 1; }
+   return 0;
+  }
+// Window end: the note says what the M1 bars show, not just "no breakout".
+void WindowEnd(int k,datetime now,int lmin)
+  {
+   long w0=(long)LondonMidUTC(now)+7*3600, w=0; double px=0; int sd=0; int dg=(int)SymbolInfoInteger(SYM[k],SYMBOL_DIGITS);
+   int rs=BreachScan(k,now,w0,w0+5*3600,w,px,sd);
+   if(rs<0 && lmin<780) return;       // wait up to 13:00 London for the M1 history (e.g. right after a reconnect); no entries after 12:00
+   if(rs==0) S[k].note="no breakout 07:00-12:00 London (checked on M1 bars)";
+   else if(rs>0) S[k].note=StringFormat("window closed without entry: first unblocked %s breakout at %s London (%s); last skip: %s",(sd>0?"long":"short"),HM(w),DoubleToString(px,dg),
+                                        (lastSkip[k]==""?"none logged - EA was not running or not connected then":lastSkip[k]));
+   else S[k].note="window closed; M1 history incomplete - breakout status unknown";
+   S[k].status=3; SaveState(); EEvent(k,"window_end",S[k].note);
   }
 double ATR(int k) { double b[]; if(atrH[k]==INVALID_HANDLE || CopyBuffer(atrH[k],0,1,1,b)<1) return 0; return b[0]; }
 double DayLossPct() { if(dayStartEq<=0) return 0; return 100.0*(dayStartEq-AccountInfoDouble(ACCOUNT_EQUITY))/dayStartEq; }
@@ -424,28 +474,57 @@ void Process(int k)
        if(SymbolInfoTick(s,tt) && a>0) { S[k].day=day; S[k].tday=day; S[k].rh=(TestSide>0?tt.bid:tt.ask+TestSLATR*a); S[k].rl=(TestSide>0?tt.bid-TestSLATR*a:tt.bid);
          Print("TEST forced entry ",s," side ",TestSide," SL dist ",TestSLATR*a); Enter(k,TestSide,tt,now); S[k].note="TEST forced entry"; SaveState(); } }
    if(halted || (IsTester() && TestOnly)) return;
-   if(S[k].day!=day && S[k].status!=2 && S[k].status!=4)
-     { S[k].day=day; S[k].status=0; S[k].rh=0; S[k].rl=0; S[k].side=0; S[k].posid=0; S[k].note=""; S[k].nflag=0; S[k].pct_risk=0; SaveState(); }
+    if(S[k].day!=day && S[k].status!=2 && S[k].status!=4)
+      { if(S[k].status==1) EEvent(k,"day_rolled_armed",StringFormat("London day %d was still armed at the day change - the EA was not running over the 12:00 London window end",S[k].day));
+        gapFrom[k]=0; gapScanT0[k]=0; missBar[k]=0; missSide[k]=0; lastSkip[k]=""; lastSkipT[k]=0;
+        S[k].day=day; S[k].status=0; S[k].rh=0; S[k].rl=0; S[k].side=0; S[k].posid=0; S[k].note=""; S[k].nflag=0; S[k].pct_risk=0; SaveState(); }
    if(L.day_of_week==0 || L.day_of_week==6) return;
-   if(!timeOK) return;                       // time guard: no range building, no entries (guardian exits run in Guardian()/ManageOpen above)
+    if(!timeOK) { if(lmin>=420 && lmin<720) { int c=StringFind(guardWhy,":"); SkipIfBeyond(k,"time guard: "+(c>0?StringSubstr(guardWhy,0,c):guardWhy)); } return; }   // time guard: no range building, no entries (guardian exits run in Guardian()/ManageOpen above)
+    if(S[k].status!=0 && S[k].status!=1) { gapFrom[k]=0; gapScanT0[k]=0; }
    if(S[k].status==1 && lmin>=420 && lmin<720 && armOff[k]!=SrvOff() && !(IsTester() && TestGuardBypass)) // range built before a restart or with another offset -> rebuild from bars
      { S[k].status=0; S[k].rh=0; S[k].rl=0; Print("TIMEGUARD rebuilding ",s," range (built with offset ",(armOff[k]==INT_MIN?"unknown":DoubleToString(armOff[k]/3600.0,1)),", now ",SrvOff()/3600.0,")"); }
    if(S[k].status==0 && lmin>=420 && lmin<720)
      {
       if(TradedToday(k,now)) { S[k].status=3; S[k].note="already traded today (history)"; SaveState(); return; }
-      if(ComputeRange(k,now)) { S[k].status=1; armOff[k]=SrvOff(); chkMissed[k]=true; SaveState(); Print("ARMED ",s," day ",day," range ",S[k].rl," - ",S[k].rh); }
+      if(ComputeRange(k,now)) { S[k].status=1; armOff[k]=SrvOff(); gapFrom[k]=-1; SaveState(); Print("ARMED ",s," day ",day," range ",S[k].rl," - ",S[k].rh); }
      }
-   if(S[k].status==1)
-     {
-      if(lmin>=720) { S[k].status=3; S[k].note="no breakout 07:00-12:00 London"; SaveState(); return; }
-      if(chkMissed[k]) { chkMissed[k]=false; if(MissedBreakout(k,now)) { S[k].status=3; S[k].note="breakout happened before EA was armed - not chased"; SaveState(); Print("MISSED ",s); return; } }
-      if(NewsBlocked(k,now)) { if(!(S[k].nflag&1)) { S[k].nflag|=1; SaveState(); } return; }
-      if(FilterBlocked(k,now)) return;
-      MqlTick t; if(!SymbolInfoTick(s,t) || t.bid<=0) return;
-      if(t.time < (datetime)(now+SrvOff()-300)) return;   // stale quote
-      if(TradedToday(k,now)) { S[k].status=3; S[k].note="already traded today (history)"; SaveState(); return; }
-      if(t.bid>=S[k].rh) Enter(k,1,t,now); else if(t.bid<=S[k].rl) Enter(k,-1,t,now);
-     }
+    if(S[k].status==1)
+      {
+       if(lmin>=720) { WindowEnd(k,now,lmin); return; }
+       int dg=(int)SymbolInfoInteger(s,SYMBOL_DIGITS);
+       MqlTick t; if(!SymbolInfoTick(s,t) || t.bid<=0) { Skip(k,"no quote (SymbolInfoTick failed)"); return; }
+       if(t.time < (datetime)(now+SrvOff()-300))     // stale quote: per-symbol stall -> outage, re-checked when quotes resume
+         { if(gapFrom[k]==0) gapFrom[k]=(long)t.time-SrvOff(); Skip(k,StringFormat("stale quote: last %s tick is %I64d s old",s,(long)(now+SrvOff())-(long)t.time)); return; }
+       if(gapFrom[k]!=0)                             // outage or late arm: re-check the gap on M1 bars before any entry
+         {
+          long from=(gapFrom[k]<0?(long)LondonMidUTC(now)+7*3600:gapFrom[k]), w=0; double px=0; int sd=0;
+          int rs=BreachScan(k,now,from,(long)now,w,px,sd);
+          if(rs<0)
+            { if(gapScanT0[k]==0) gapScanT0[k]=(long)now;
+              if((long)now-gapScanT0[k]<300) { Skip(k,"waiting for M1 history to re-check the gap since "+HM(from)+" London"); return; }
+              EEvent(k,"gap_unverified","M1 history still incomplete after 300 s for the gap since "+HM(from)+" London - continuing with live entries"); rs=0; }
+          gapFrom[k]=0; gapScanT0[k]=0;
+          if(rs>0)
+            { long bar=w-(w%900), cur=(long)now-((long)now%900);
+              if(bar<cur)
+                { S[k].status=3; S[k].note=StringFormat("missed: %s breakout at %s London (%s) while the EA could not trade (%s-%s London) - not chased; the backtest entered in that M15 bar",
+                     (sd>0?"long":"short"),HM(w),DoubleToString(px,dg),HM(from),HM(now));
+                  SaveState(); EEvent(k,"missed",S[k].note); Print("MISSED ",s," ",S[k].note); return; }
+              missBar[k]=bar; missSide[k]=sd;
+              EEvent(k,"gap_breakout_current_bar",StringFormat("%s breakout at %s London during the gap is in the current M15 bar - entry still allowed until %s London (same side only)",(sd>0?"long":"short"),HM(w),HM(bar+900)));
+            }
+          else if((long)now-from>=60) EEvent(k,"gap_checked",StringFormat("no unblocked breakout %s-%s London - still armed",HM(from),HM(now)));
+         }
+       if(missBar[k]>0 && (long)now>=missBar[k]+900)
+         { S[k].status=3; S[k].note=StringFormat("missed: %s breakout at %s London happened during an outage and no entry was possible before that M15 bar ended - not chased",(missSide[k]>0?"long":"short"),HM(missBar[k]));
+           SaveState(); EEvent(k,"missed",S[k].note); Print("MISSED ",s," ",S[k].note); return; }
+       if(NewsBlocked(k,now)) { if(!(S[k].nflag&1)) { S[k].nflag|=1; SaveState(); } SkipIfBeyond(k,"news block"); return; }
+       if(FilterBlocked(k,now)) { SkipIfBeyond(k,"USDJPY filter (10:00-10:59 Amsterdam or Tuesday)"); return; }
+       if(TradedToday(k,now)) { S[k].status=3; S[k].note="already traded today (history)"; SaveState(); EEvent(k,"skip",S[k].note); return; }
+       int want=(t.bid>=S[k].rh?1:(t.bid<=S[k].rl?-1:0));
+       if(want!=0 && missBar[k]>0 && want!=missSide[k]) { Skip(k,"opposite side to the gap breakout in this M15 bar"); return; }
+       if(want>0) Enter(k,1,t,now); else if(want<0) Enter(k,-1,t,now);
+      }
   }
 
 int OnInit()
@@ -456,7 +535,7 @@ int OnInit()
    for(int k=0;k<2;k++) { ZeroMemory(S[k]); S[k].note=""; S[k].exitwhy=""; SymbolSelect(SYM[k],true); }
    if(!IsTester()) LoadState();
    if(!IsTester() && AccountInfoInteger(ACCOUNT_TRADE_MODE)!=ACCOUNT_TRADE_MODE_DEMO) { Print("NOT A DEMO ACCOUNT - refusing to run"); return INIT_FAILED; }
-   for(int k=0;k<2;k++) { if(S[k].status==2 && !PosOpen(k) && S[k].posid==0) PosOpen(k); if(S[k].status==1) chkMissed[k]=true; }
+   for(int k=0;k<2;k++) { if(S[k].status==2 && !PosOpen(k) && S[k].posid==0) PosOpen(k); if(S[k].status==1) gapFrom[k]=-1; }
    LoadBlocks();
    for(int k=0;k<2;k++) atrH[k]=iATR(SYM[k],PERIOD_M15,14);
    HGV="LB_HALT_"+AccountLabel; LoadDay();
@@ -475,7 +554,14 @@ int OnInit()
 void OnDeinit(const int reason) { EventKillTimer(); SaveState(); }
 void Tick()
   {
+   if(IsTester() && TestGuardFault==6 && TFault()) return;     // tester: simulated host suspend / hung terminal - nothing runs
    if(!IsTester() && GlobalVariableGet(GVN)!=(double)ChartID()) { Print("another LondonBreakoutLive instance owns ",AccountLabel," - removing this one"); ExpertRemove(); return; }
+   long nowU=(long)NowUTC();
+   if(lastRunUTC>0 && nowU-lastRunUTC>FREEZE_SEC)      // 1.06: the EA itself did not run (box suspended, terminal hung)
+     { string gm=StringFormat("EA did not run for %I64d s (%s-%s London; host or terminal frozen) - breakouts in the gap are re-checked on M1 bars",nowU-lastRunUTC,HM(lastRunUTC),HM(nowU));
+       if(IsTester()) Print("GAP ea_gap ",gm); else GEvent("ea_gap","ALL",gm,FREEZE_SEC,(double)(nowU-lastRunUTC));   // tester timer is not 1 s at night -> log only
+       for(int k=0;k<2;k++) OpenGap(k,lastRunUTC); }
+   lastRunUTC=nowU;
    if((long)TimeLocal()-blocksLoaded>=60) LoadBlocks();
    Guardian();
    string why=""; bool ok=TimeGuard(why); if(IsTester() && TestGuardBypass) { ok=true; why=""; }
@@ -483,7 +569,8 @@ void Tick()
      { if(ok) GEvent("time_guard_clear","ALL",StringFormat("connected; fresh tick; server offset %.1f h - range building and entries allowed",SrvOff()/3600.0),0,SrvOff()/3600.0);
        else   GEvent("time_guard_block","ALL",why+" - no range building or entries; guardian exits stay active",0,0);
        guardKnown=true; }
-   timeOK=ok;
+   timeOK=ok; guardWhy=why;
+   if(!ok) { long st=nowU; if(gTcU>0 && gTcU<st && st-gTcU<86400) st=gTcU; for(int k=0;k<2;k++) OpenGap(k,st); }   // outage starts at the last tick
    for(int k=0;k<2;k++) Process(k);
    if((long)NowUTC()-lastHB>=60) WriteJSON();
   }

@@ -82,7 +82,7 @@ FOMC (14:00 New York, 18:00-19:00 London) is always after the 17:00 London close
    root-cause analysis and a re-backtest under the same rules (same in-sample/out-of-sample split, at least 300 trades,
    profit factor of at least 1 at double costs).
 
-**EA v1.05 behaviour (synced from the live EA).**
+**EA v1.06 behaviour (synced from the live EA; 1.06 = 1.05 plus the outage/gap guard).**
 - **Sizing / minimum lot.** Default `MinLotPolicy=1`: lots = max(1%-risk lots, broker minimum lot), so a real order is
   always sent and the *actual* % risk is logged (`pct_risk`, and a note "min lot used (x.xx% risk)"). On the $1,000 demo
   account the gold minimum of 0.01 lot risks about **4.8% (median)** per trade, well above the 1% target. The alternative
@@ -251,7 +251,7 @@ HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). 
   tag `vX.Y.Z` plus a GitHub Release.
 - **The repo/strategy version always equals the release tag.** It is stored in `strategy.yaml` (`spec_version`,
   `strategy.version`) and `python/handover/__init__.py` (`__version__`).
-- **The MQL5 EA version** (`#property version`, currently 1.05) **is bumped only when EA code changes.** Docs-only
+- **The MQL5 EA version** (`#property version`, currently 1.06) **is bumped only when EA code changes.** Docs-only
   or Python-only changes leave it alone.
 - No commit is made just to change version numbers. Version strings are updated inside the commit that carries the
   real change.

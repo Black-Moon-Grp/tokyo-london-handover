@@ -1,12 +1,12 @@
 # Tokyo-London Handover Breakout - machine-readable strategy specification
 # Validate with strategy.schema.json. Times are wall-clock times in the named IANA time zone; implementations MUST convert
 # with a tz database (never with fixed offsets). All prices are BID unless stated otherwise.
-spec_version: "1.3.0"
+spec_version: "1.4.0"
 schema: strategy.schema.json
 strategy:
   name: Tokyo-London Handover Breakout
   id: tokyo-london-handover
-  version: "1.3.0"
+  version: "1.4.0"
   status: research / demo forward test only - not financial advice
   summary: >
     Each London trading day, record the high and low of the Asian session (00:00-07:00 London). From 07:00 to 12:00 London,
@@ -136,12 +136,13 @@ risk_guardian:
       - "explicit manual clear (reference EA: delete halt.json AND create clear_halt.txt, then restart)"
 
   ea_implementation:
-    ea_version: "1.05"
+    ea_version: "1.06"
     source: mql5/TokyoLondonHandover.mq5   # identical to the live EA apart from sanitisation (no account numbers, logins, server names, local paths)
     min_lot_policy: "default 1: lots = max(1%-risk lots, minimum lot), real order, actual % risk logged; 0: shadow trade if minimum-lot risk > 1.5%"
     gold_min_lot_on_1000_usd_account: "0.01 lot risks about 4.8% (median) per trade"
     single_instance_lock: "owner global variable per account label; a newer instance takes over, older duplicates remove themselves"
     time_guard: "EA 1.05: no range building and no new entries until the terminal is connected, TimeCurrent is within 120 s of TimeTradeServer (fresh tick) and the measured server offset (TimeTradeServer - TimeGMT) is a whole or half hour within -12..+14 h; a range built before a restart or with a different offset is rebuilt from bars once the guard clears; guardian exits (gap exit, 3% halt, 17:00 London flat) are never gated"
+    gap_guard: "EA 1.06: an outage is the EA not running (Tick() not called for more than 30 s, e.g. host paused/suspended), a disconnect, a stalled TimeCurrent or a symbol quote older than 300 s. After every outage, and when arming late, the gap is re-checked on M1 bars from 07:00 London, skipping news-blocked and USDJPY-filtered minutes: no breakout -> stay armed; an unblocked breakout in an EARLIER M15 bar -> \"missed, not chased\" (the backtest entered in that bar); one in the CURRENT M15 bar -> entry still allowed until that bar ends, same side only. At 12:00 London the day note is set from an M1 scan of 07:00-12:00 London (\"no breakout\" only if none is found). Every skipped or rejected entry is logged with its reason in entry_events.csv. Strategy rules, hours, server-time logic and sizing unchanged"
   gap_exit_intended_triggers: "sudden jumps around major releases (e.g. US CPI, NFP) and weekend opens - intended behaviour (user rule)"
   halt_review: "a halt never auto-resumes; it needs a review by Red (supervisor) or the user before the manual clear"
   halt_alert: "external watchdog sends one signed webhook POST per halt when halt.json appears; the EA sends none; webhook URL and secret are not in this repo"

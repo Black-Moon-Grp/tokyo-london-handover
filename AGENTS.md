@@ -66,7 +66,7 @@ ATR(14) = simple average of true range over the last 14 **completed** M15 bars. 
 
 The headline backtest excludes the guardian. python/backtest.py --guardian gives a bar-level approximation.
 
-**EA v1.05 notes.**
+**EA v1.06 notes (1.06 = 1.05 plus the outage/gap guard, see CHANGELOG v1.4.0).**
 - Minimum-lot policy: default `MinLotPolicy=1` sends a real order at max(1%-risk lots, minimum lot) and logs the actual
   % risk. On a $1,000 account gold's 0.01 lot risks about 4.8% (median). `MinLotPolicy=0` uses shadow trades instead when
   the minimum lot would risk more than 1.5%.
@@ -144,7 +144,7 @@ Reference: mql5/TokyoLondonHandover.mq5 (one EA instance trades both symbols; at
   tag `vX.Y.Z` plus a GitHub Release.
 - **The repo/strategy version always equals the release tag.** It is stored in `strategy.yaml` (`spec_version`,
   `strategy.version`) and `python/handover/__init__.py` (`__version__`).
-- **The MQL5 EA version** (`#property version`, currently 1.05) **is bumped only when EA code changes.** Docs-only
+- **The MQL5 EA version** (`#property version`, currently 1.06) **is bumped only when EA code changes.** Docs-only
   or Python-only changes leave it alone.
 - No commit is made just to change version numbers. Version strings are updated inside the commit that carries the
   real change.
