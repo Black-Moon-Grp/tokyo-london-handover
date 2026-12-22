@@ -4,6 +4,16 @@ All notable changes to the Tokyo-London Handover Breakout are recorded here. Ver
 (see the "Versioning" section in README.md and AGENTS.md). The repo version and the MQL5 EA version are listed
 separately because the EA carries its own `#property version` number.
 
+## [v1.4.1] - 2026-12-22
+
+Docs-only release (EA stays 1.06).
+
+- **What changed:** added [docs/linux-mt5-setup.md](docs/linux-mt5-setup.md), the exact commands used to run two MT5 demo
+  terminals on Ubuntu 24.04 (WineHQ, 2 GB swap, Xvfb, offline wine-mono 10.4.1, MT5 install incl. the download.mql5.com 403
+  workaround, two isolated instances, startup.ini template, systemd services and timer, log reading, pitfalls). Linked from README.
+- **Why:** make the Linux deployment reproducible. All credentials, IPs and account numbers are placeholders.
+- **Backtest impact:** none.
+
 ## [v1.4.0] - 2026-12-17
 
 EA reliability release (EA v1.06).

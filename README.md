@@ -232,6 +232,7 @@ double costs.
 | tests/ | pytest on small committed M15 samples |
 | calendar/news_calendar.csv | News events used by the block |
 | results/ | Summary metrics, robustness tables and charts |
+| docs/linux-mt5-setup.md | Step-by-step commands to run MT5 on Ubuntu 24.04 (Wine, Xvfb, systemd) |
 
 ## Quick start
 
@@ -241,6 +242,8 @@ double costs.
     python python/fetch_data.py --out data            # Dukascopy download, resumable per month
     python python/backtest.py --data data --out results_local
     python python/backtest.py --data data --out results_guardian --guardian
+
+Running the EA on a Linux server: see [docs/linux-mt5-setup.md](docs/linux-mt5-setup.md).
 
 Data sources: Dukascopy historical data feed (https://www.dukascopy.com/swiss/english/marketwatch/historical/) and
 HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). Check their terms before use.
