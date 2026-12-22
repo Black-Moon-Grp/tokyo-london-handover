@@ -4,7 +4,7 @@
 > forward test. Past and simulated results do not guarantee future results. Trading leveraged FX and gold can lose more
 > than you expect. Use demo accounts unless you fully understand and accept the risk.
 
-**All rights reserved.** No license is granted. This repository is private.
+**All rights reserved.** No license is granted.
 
 ## What it does (plain language)
 
