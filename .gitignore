@@ -19,3 +19,4 @@ venv/
 !/data/
 /data/*
 !/data/m15/
+!/data/5y/

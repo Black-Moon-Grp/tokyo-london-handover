@@ -264,4 +264,5 @@ HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). 
 
 ## Backtest data
 
-M15 price datasets (compressed and raw CSV): [data/m15/README.md](data/m15/README.md)
+- M15 price datasets (compressed and raw CSV): [data/m15/README.md](data/m15/README.md)
+- 5-year OHLCV datasets (M5 / M15 / H1, compressed and raw CSV): [data/5y/README.md](data/5y/README.md)
