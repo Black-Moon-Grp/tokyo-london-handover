@@ -261,3 +261,7 @@ HistData.com free M1 data (https://www.histdata.com/download-free-forex-data/). 
 - Every change gets a [CHANGELOG.md](CHANGELOG.md) entry saying **what changed**, **why**, and the **backtest
   impact**.
 - **Never** force-push, rewrite history, or delete tags or releases. Fix mistakes with a new follow-up version.
+
+## Backtest data
+
+M15 price datasets (compressed and raw CSV): [data/m15/README.md](data/m15/README.md)

@@ -16,3 +16,6 @@ __pycache__/
 venv/
 *.ex5
 .env
+!/data/
+/data/*
+!/data/m15/
